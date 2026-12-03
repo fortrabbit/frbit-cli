@@ -121,6 +121,9 @@ just build
 ./frbit
 ```
 
+Command names, flags and messages use the terms of the
+[glossary](https://docs.fortrabbit.com/platform/objects/glossary), never a word from an "Also called" line as a name for that concept.
+
 ### Target a development API
 
 The default API host is `https://api.fortrabbit.com`. For a single command, use
