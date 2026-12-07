@@ -22,13 +22,13 @@ var git envlink.GitRunner = envlink.SystemGit
 
 func NewCmdLink(factory *app.Factory) *cobra.Command {
 	var label string
-	var printJSON bool
+	var printJSON, printID bool
 	command := &cobra.Command{
 		Use:   "link [environment]",
 		Short: "Link the local project to an environment",
 		Long: `Link the local project to an environment.
 
-Without an argument it prints the environment that db and files use here, and which step found it: FORTRABBIT_ENVIRONMENT, the entry for the current branch in .fortrabbit/environments.yml, the environment deploying the current branch of the connected repository, or the only entry in the file. --json prints it as JSON with the SSH host and region.
+Without an argument it prints the environment that db and files use here, and which step found it: FORTRABBIT_ENVIRONMENT, the entry for the current branch in .fortrabbit/environments.yml, the environment deploying the current branch of the connected repository, or the only entry in the file. --json prints it as JSON with the SSH host and region. --print-id prints only the environment ID, for scripts; with nothing found it fails and prints nothing.
 
 With an environment, an ID (en-xxxxxx), a label from that file or app/environment by name, it stores the ID in .fortrabbit/environments.yml under --label, which defaults to the current branch. When nothing is found, a terminal lists the environments of the account to pick from. On a repository connected to an app, the environment deploying the current branch needs no entry and nothing is written.
 
@@ -36,6 +36,9 @@ The file lives at the top of the git checkout, or in the current folder outside 
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
+			if printID && (len(args) > 0 || cmd.Flags().Changed("label") || printJSON) {
+				return errors.New("--print-id only works without an environment, --label or --json")
+			}
 			if label != "" {
 				if err := envlink.ValidLabel(label); err != nil {
 					return err
@@ -55,6 +58,10 @@ The file lives at the top of the git checkout, or in the current folder outside 
 			if len(args) == 0 && label == "" {
 				resolution, err := resolver.Find(ctx, client, dir, "")
 				if err == nil {
+					if printID {
+						_, err := fmt.Fprintln(out, resolution.ID)
+						return err
+					}
 					if printJSON {
 						return writeJSON(cmd, client, resolution)
 					}
@@ -63,7 +70,7 @@ The file lives at the top of the git checkout, or in the current folder outside 
 				if !errors.Is(err, envlink.ErrNoEnvironment) {
 					return err
 				}
-				if printJSON {
+				if printJSON || printID {
 					return errNoLink
 				}
 			} else if printJSON {
@@ -128,6 +135,7 @@ The file lives at the top of the git checkout, or in the current folder outside 
 	}
 	command.Flags().StringVar(&label, "label", "", "Entry name in .fortrabbit/environments.yml (default: current branch)")
 	command.Flags().BoolVar(&printJSON, "json", false, "Print the environment of the checkout as JSON")
+	command.Flags().BoolVar(&printID, "print-id", false, "Print only the environment ID of the checkout")
 	return command
 }
 

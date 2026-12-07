@@ -666,6 +666,7 @@ When the environment comes from a label or the checkout, one line on stderr says
 ```sh
 frbit link
 frbit link --json
+frbit link --print-id
 frbit link en-a1b2c3
 frbit link en-d4e5f6 --label staging
 frbit link shop/production
@@ -682,6 +683,8 @@ Bare `frbit link` runs the same steps, except the argument, and prints the envir
 ```
 
 `source` is `env` (`FORTRABBIT_ENVIRONMENT`), `file` (with `label`) or `repository` (with `repository`, `branch` and `app`). `name`, `sshHost` and `region` come from the API. Without an environment, `--json` fails.
+
+`--print-id` prints only the environment ID and a newline, for scripts such as `--confirm "$(frbit link --print-id)"`. Without an environment it fails and prints nothing to stdout, also on a terminal. It does not combine with an environment, `--label` or `--json`.
 
 `.fortrabbit/environments.yml` lives at the top of the git checkout, so every command finds it from any subfolder; outside git it is read from and written to the current folder.
 

@@ -276,6 +276,37 @@ func TestLinkJSON(t *testing.T) {
 	}
 }
 
+func TestLinkPrintID(t *testing.T) {
+	output, err := run(t, t.TempDir(), "git@github.com:acme/site.git", "main", false, "", "--print-id")
+	if err != nil || output != "en-prod11\n" {
+		t.Fatalf("repository: %q, %v", output, err)
+	}
+	envValue = "en-envv11"
+	t.Cleanup(func() { envValue = "" })
+	output, err = run(t, t.TempDir(), "", "main", false, "", "--print-id")
+	if err != nil || output != "en-envv11\n" {
+		t.Fatalf("env: %q, %v", output, err)
+	}
+	envValue = ""
+	output, err = run(t, t.TempDir(), "", "main", true, "1\n", "--print-id")
+	if !errors.Is(err, errNoLink) || output != "" {
+		t.Fatalf("expected errNoLink and no output without an environment, even on a terminal: %q, %v", output, err)
+	}
+	dir := t.TempDir()
+	if _, err := run(t, dir, "", "main", false, "", "en-prod11"); err != nil {
+		t.Fatal(err)
+	}
+	output, err = run(t, dir, "", "main", false, "", "--print-id")
+	if err != nil || output != "en-prod11\n" {
+		t.Fatalf("file entry: %q, %v", output, err)
+	}
+	for _, args := range [][]string{{"--print-id", "en-prod11"}, {"--print-id", "--label", "main"}, {"--print-id", "--label="}, {"--print-id", "--json"}} {
+		if _, err := run(t, t.TempDir(), "", "main", false, "", args...); err == nil {
+			t.Fatalf("%v: expected an error", args)
+		}
+	}
+}
+
 func TestLinkStaleEntryNamesTheFix(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".fortrabbit"), 0o755); err != nil {
