@@ -142,12 +142,11 @@ To persist a host and token in your local CLI configuration and operating-system
 keychain, log in against that host:
 
 ```sh
-FRBIT_DASHBOARD_URL=http://localhost:3001 \
-  just run --host http://localhost:8085 auth login
+just run --host http://localhost:8085 auth login
 ```
 
-`FRBIT_DASHBOARD_URL` controls the dashboard origin for the page shown after the
-browser sign-in and for the token creation link.
+After the browser sign-in, the CLI shows the dashboard that the host names in its
+sign-in metadata, so a local FRAPI sends you to the local dashboard.
 
 Host resolution is: `--host`, `FRBIT_HOST`, saved host, then the production
 default. The CLI warns before it sends credentials to a non-default host; only
