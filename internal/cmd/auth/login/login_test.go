@@ -189,7 +189,7 @@ func TestLoginSignsInThroughTheBrowserWithoutATerminal(t *testing.T) {
 	if configStore.config.Host != fake.URL {
 		t.Fatalf("saved host = %q", configStore.config.Host)
 	}
-	for _, expected := range []string{fake.URL + "/oauth2/authorize?", "ada@example.com", "Connect GitHub to deploy from a repository.", "https://dash.example/git?a=1&b=2"} {
+	for _, expected := range []string{fake.URL + "/oauth2/authorize?", "ada@example.com", "Next: Connect GitHub to deploy from a repository.\n  frbit git connect\n"} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("output %q does not contain %q", output, expected)
 		}
@@ -281,7 +281,7 @@ func TestLoginShowsAnOpenSSHKeyStep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("login error = %v", err)
 	}
-	if !strings.Contains(output, "Next: Connect GitHub\n  https://dash.example/git\nOptional: Add an SSH key\n  frbit ssh-keys add\n  https://dash.example/ssh\n") {
+	if !strings.Contains(output, "Next: Connect GitHub to deploy from a repository.\n  frbit git connect\nOptional: Add an SSH key\n  frbit ssh-keys add\n  https://dash.example/ssh\n") {
 		t.Fatalf("output = %q", output)
 	}
 

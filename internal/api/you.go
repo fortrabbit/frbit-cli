@@ -22,11 +22,14 @@ type OptionalStep struct {
 }
 
 type You struct {
-	PublicID string         `json:"publicId"`
-	Email    string         `json:"email"`
-	Name     string         `json:"name"`
-	Next     *Step          `json:"next"`
-	Optional []OptionalStep `json:"optional"`
+	PublicID                string         `json:"publicId"`
+	Email                   string         `json:"email"`
+	Name                    string         `json:"name"`
+	Next                    *Step          `json:"next"`
+	Optional                []OptionalStep `json:"optional"`
+	GitAccountConnected     bool           `json:"gitAccountConnected"`
+	GitUsername             string         `json:"gitUsername"`
+	GitInstallationAccounts []string       `json:"gitInstallationAccounts"`
 }
 
 type YouResponse struct {

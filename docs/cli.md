@@ -61,7 +61,7 @@ Sign in through the browser:
 frbit auth login
 ```
 
-The command prints the sign-in URL and a code first, opens the URL in your default browser, and waits up to 15 minutes. Type the code on the consent page: it shows that the sign-in in the browser belongs to this terminal. Without an account, the same page signs you up. It stores the credential in your operating system's credential store and saves the API host for subsequent commands. It then prints the next setup step and, while your account has no SSH key, the optional step to add one. The credential refreshes itself before it expires and is only sent to the API host it signed in to; for another host, run `frbit --host <origin> auth login`.
+The command prints the sign-in URL and a code first, opens the URL in your default browser, and waits up to 15 minutes. Type the code on the consent page: it shows that the sign-in in the browser belongs to this terminal. Without an account, the same page signs you up. It stores the credential in your operating system's credential store and saves the API host for subsequent commands. It then prints the next setup step, `frbit git connect` while GitHub is not connected, and, while your account has no SSH key, the optional step to add one. The credential refreshes itself before it expires and is only sent to the API host it signed in to; for another host, run `frbit --host <origin> auth login`.
 
 | Option | Effect |
 |--|--|
@@ -617,12 +617,18 @@ frbit node-versions list
 
 `plans list` accepts `--region` and `--currency` (`EUR` or `USD`) and filters client-side with `--component <slug>`. `component-presets list` accepts the same `--region` and `--currency` and filters with `--group <slug>`; `templates list` shows the preset group of each template. All catalog lists accept `--json`.
 
-## Git repositories
+## Git accounts and repositories
 
 ```sh
+frbit git connect
+frbit git accounts
 frbit git repositories
 frbit git branches acme/site
 ```
+
+`git connect` opens the dashboard page with Add GitHub and waits up to 15 minutes until GitHub is connected. It then prints the GitHub user and the accounts and orgs the fortrabbit GitHub App is installed on, or the link to install it. With GitHub already connected, it prints them and opens nothing. `--no-browser` prints the URL only. The provider argument is optional: `github` is the only one.
+
+`git accounts` lists the connected Git account with its provider, user and the accounts and orgs the app is installed on. `--json` prints them as a list, empty without a connection.
 
 ## Backups
 
@@ -932,6 +938,8 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit plans list` | List component plans with sizes and prices. Accepts `--region`, `--currency`, and `--component`. |
 | `frbit component-presets list` | List component presets per preset group with sizes and prices. Accepts `--region`, `--currency`, and `--group`. |
 | `frbit php-versions list` / `php-extensions list` / `php-settings list` / `node-versions list` | List the available PHP versions, PHP extensions, php.ini directives with accepted values, or Node.js versions. |
+| `frbit git connect [provider]` | Connect GitHub in the dashboard and wait for it. Accepts `--no-browser`. |
+| `frbit git accounts` | List the connected Git account and where the fortrabbit GitHub App is installed. Accepts `--json`. |
 | `frbit git repositories` | List repositories of the connected Git account. |
 | `frbit git branches <owner/repo>` | List the branches of a repository. |
 | `frbit link [environment]` | Show the environment of the checkout, or link it: confirm the connected repository, or write `.fortrabbit/environments.yml` at the git top level. Accepts `--label`, `--json` (without an environment). |
