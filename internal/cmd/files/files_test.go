@@ -160,9 +160,9 @@ func TestFilesRejectsParentPath(t *testing.T) {
 		"/etc": "not a relative path", "~": "not a relative path", "~/x": "not a relative path",
 		"a;id": "characters other than", "$(id)": "characters other than", "a b": "characters other than",
 		`.\./x`: "backslash", `web\uploads`: "backslash",
-		".git/hooks": "inside .git", "./.git": "inside .git", ".fortrabbit": "inside .fortrabbit", ".fortrabbit/environments.yml": "inside .fortrabbit", ".ddev": "inside .ddev", ".ddev/.downloads/db.sql.gz": "inside .ddev", ".DDEV": "inside .ddev", ".Git/hooks": "inside .git",
-		"web/.git": "inside .git", "web/.git/hooks": "inside .git", "a/.DDEV/x": "inside .ddev", "sites/.fortrabbit": "inside .fortrabbit",
-		".env": "matches /.env,", "./.env": "matches /.env,", ".env.production": "matches /.env.*", "web/en-abc123.sql.gz": "matches en-*.sql.gz", "ba-abc123-files.zip": "matches ba-*-files*", "storage/.frbit-tmp": "matches .frbit-*",
+		".git/hooks": ": inside .git", "./.git": ": inside .git", ".fortrabbit": ": inside .fortrabbit", ".fortrabbit/environments.yml": ": inside .fortrabbit", ".ddev": ": inside .ddev", ".ddev/.downloads/db.sql.gz": ": inside .ddev", ".DDEV": ": inside .ddev", ".Git/hooks": ": inside .git",
+		"web/.git": ": inside .git", "web/.git/hooks": ": inside .git", "a/.DDEV/x": ": inside .ddev", "sites/.fortrabbit": ": inside .fortrabbit",
+		".env": ": matches /.env,", "./.env": ": matches /.env,", ".env.production": ": matches /.env.*", "web/en-abc123.sql.gz": ": matches en-*.sql.gz", "ba-abc123-files.zip": ": matches ba-*-files*", "storage/.frbit-tmp": ": matches .frbit-*",
 	}
 	for path, want := range cases {
 		for _, command := range []string{"pull", "push"} {
@@ -577,13 +577,13 @@ func TestFilesCleanPaths(t *testing.T) {
 		"dot":        {[]string{"."}, []string{"."}},
 	}
 	for name, c := range cases {
-		got, err := cleanPaths(c.args)
+		got, err := cleanPaths(c.args, io.Discard)
 		if err != nil || !slices.Equal(got, c.want) {
 			t.Fatalf("%s: cleanPaths(%q) = %q, %v; want %q", name, c.args, got, err, c.want)
 		}
 	}
 	for want, args := range map[string][]string{"syncs the whole folder": {".", "content"}, "empty path": {"content", ""}, "an empty path": {""}} {
-		if _, err := cleanPaths(args); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := cleanPaths(args, io.Discard); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("cleanPaths(%q) = %v; want %q", args, err, want)
 		}
 	}
@@ -631,6 +631,20 @@ func TestFilesPushSeveralPaths(t *testing.T) {
 	_, _, err = execute(t, dir, invocation{runner: fake, requests: &requests, args: []string{"files", "push", "missing", "gone", "--environment", "en-abc123", "--confirm", "en-abc123"}})
 	if err == nil || !strings.Contains(err.Error(), "nothing to push") || len(requests) != 0 || len(fake.syncs) != 0 {
 		t.Fatalf("all missing: %v, %q", err, requests)
+	}
+
+	// A protected path among good ones is skipped with a warning, so a shell glob over a folder with a dump still works.
+	fake = &fakeRunner{}
+	_, stderr, err = execute(t, dir, invocation{runner: fake, args: []string{"files", "push", "content", ".env", "en-abc123.sql.gz", "--environment", "en-abc123", "--confirm", "en-abc123"}})
+	if err != nil || len(fake.syncs) != 1 || !strings.Contains(stderr, "Skipping .env: matches /.env, which frbit files never syncs\n") || !strings.Contains(stderr, "Skipping en-abc123.sql.gz: matches en-*.sql.gz") {
+		t.Fatalf("protected: %v, %q, %q", err, fake.syncs, stderr)
+	}
+
+	// Only protected paths leave nothing to sync.
+	fake = &fakeRunner{}
+	_, _, err = execute(t, dir, invocation{runner: fake, requests: &requests, args: []string{"files", "push", ".env", "web/.git", "--environment", "en-abc123", "--confirm", "en-abc123"}})
+	if err == nil || !strings.Contains(err.Error(), "nothing to sync") || len(requests) != 0 || len(fake.syncs) != 0 {
+		t.Fatalf("only protected: %v, %q", err, requests)
 	}
 
 	// A bad path among good ones fails before any request.

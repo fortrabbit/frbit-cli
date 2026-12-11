@@ -39,7 +39,7 @@ func NewCmdFiles(factory *app.Factory) *cobra.Command {
 }
 
 // sharedHelp ends the long help of pull and push.
-const sharedHelp = `Files named like the default outputs of db pull and backups download (en-*.sql.gz, ba-*-database*, ba-*-files*) and .frbit-* temp files are never copied or deleted, at any depth. Without a path, .git/, .fortrabbit/, .ddev/, .env and .env.* in the current folder and in /data/www/ are never copied or deleted either. A path into .git, .fortrabbit or .ddev at any depth, a .env or .env.* in the project folder itself, and a path named like the files above are refused; a .env in a subfolder, such as config/.env, syncs like any file.
+const sharedHelp = `Files named like the default outputs of db pull and backups download (en-*.sql.gz, ba-*-database*, ba-*-files*) and .frbit-* temp files are never copied or deleted, at any depth. Without a path, .git/, .fortrabbit/, .ddev/, .env and .env.* in the current folder and in /data/www/ are never copied or deleted either. A path into .git, .fortrabbit or .ddev at any depth, a .env or .env.* in the project folder itself, and a path named like the files above are skipped with a warning among several paths and fail alone; a .env in a subfolder, such as config/.env, syncs like any file.
 
 --exclude <pattern> leaves more files out, and can be repeated. It takes an rsync pattern: node_modules or uploads/cache match at the end of a path at any depth, and a leading / anchors a pattern at the top of the transfer, which is the project folder without a path and the parent of the synced folder with one (/vendor/ without a path, /uploads/cache/ for web/uploads). Excluded files are neither copied nor deleted.
 
@@ -60,7 +60,7 @@ func newCmdSync(factory *app.Factory, push bool) *cobra.Command {
 		Short: "Copy files from an environment to the current folder",
 		Long: `Copy files from /data/www/ on an environment to the current folder with rsync over SSH, using your own SSH key.
 
-A path is relative to /data/www/ and to the current folder; without one, all of /data/www/ is synced into the current folder. A folder path syncs that folder onto the same-named local folder, so web/uploads syncs /data/www/web/uploads into ./web/uploads. Several paths sync in one run, one rsync call each; a path that does not exist on the environment fails after the others are copied. Absolute paths, .., a path into .git, .fortrabbit or .ddev, and characters outside letters, digits and . _ - + @ / are refused.
+A path is relative to /data/www/ and to the current folder; without one, all of /data/www/ is synced into the current folder. A folder path syncs that folder onto the same-named local folder, so web/uploads syncs /data/www/web/uploads into ./web/uploads. Several paths sync in one run, one rsync call each; a path that does not exist on the environment fails after the others are copied. Absolute paths, .. and characters outside letters, digits and . _ - + @ / are refused.
 
 Files that changed are overwritten locally. --delete also removes local files that do not exist on the environment. Without a path, and with --delete, it asks you to type the environment ID on a terminal; without one, pass --confirm <environment>. --dry-run lists what would change and needs no confirmation.
 
@@ -79,7 +79,7 @@ Files that changed are overwritten locally. --delete also removes local files th
 		command.Short = "Copy files from the current folder to an environment"
 		command.Long = `Copy files from the current folder to /data/www/ on an environment with rsync over SSH, using your own SSH key.
 
-A path is relative to the current folder and to /data/www/; without one, the whole current folder is synced onto /data/www/. A folder path syncs that folder onto the same-named remote folder, whose parent must exist on the environment. Several paths sync in one run with one confirmation, one rsync call each; a path that does not exist locally is skipped with a warning, so one command fits every site of a CMS. Absolute paths, .., a path into .git, .fortrabbit or .ddev, and characters outside letters, digits and . _ - + @ / are refused.
+A path is relative to the current folder and to /data/www/; without one, the whole current folder is synced onto /data/www/. A folder path syncs that folder onto the same-named remote folder, whose parent must exist on the environment. Several paths sync in one run with one confirmation, one rsync call each; a path that does not exist locally is skipped with a warning, so one command fits every site of a CMS. Absolute paths, .. and characters outside letters, digits and . _ - + @ / are refused.
 
 Files that changed are overwritten on the environment. --delete also removes files on the environment that do not exist locally; --dry-run lists what would change. When the environment deploys from a Git repository, the next deployment overwrites code you push this way.
 
@@ -125,7 +125,7 @@ func cleanPath(raw string) (string, error) {
 		// Compared case-insensitively, since .DDEV is the same folder on a case-insensitive file system.
 		for _, kept := range []string{".git", ".fortrabbit", ".ddev"} {
 			if strings.EqualFold(part, kept) {
-				return "", fmt.Errorf("%s is inside %s; frbit files does not sync it", raw, kept)
+				return "", protectedError{raw, "inside " + kept}
 			}
 		}
 	}
@@ -137,10 +137,17 @@ func cleanPath(raw string) (string, error) {
 			continue
 		}
 		if matched, _ := path.Match(strings.Trim(pattern, "/"), base); matched {
-			return "", fmt.Errorf("%s matches %s, which frbit files never syncs", raw, pattern)
+			return "", protectedError{raw, "matches " + pattern}
 		}
 	}
 	return clean, nil
+}
+
+// protectedError marks a path that is valid but never synced, so it is skipped rather than failing the run.
+type protectedError struct{ path, reason string }
+
+func (e protectedError) Error() string {
+	return e.path + ": " + e.reason + ", which frbit files never syncs"
 }
 
 // mkdirParent creates the local parent of rel and returns a function that removes the folders it created again while they are empty.
@@ -167,18 +174,26 @@ func mkdirParent(rel string) (func(), error) {
 	}, nil
 }
 
-// cleanPaths cleans every argument and drops duplicates and paths inside another one; no argument is ".", which cannot be combined.
-func cleanPaths(args []string) ([]string, error) {
+// cleanPaths cleans every argument, skips protected paths with a warning and drops duplicates and paths inside another one; no argument is ".", which cannot be combined.
+func cleanPaths(args []string, stderr io.Writer) ([]string, error) {
 	if len(args) == 0 {
 		return []string{"."}, nil
 	}
 	rels := make([]string, 0, len(args))
+	var skipped error
 	for _, raw := range args {
 		// An unset shell variable must not widen the sync to the whole folder.
 		if raw == "" {
 			return nil, fmt.Errorf("an empty path is not allowed; leave the path out to sync the whole folder")
 		}
 		rel, err := cleanPath(raw)
+		if _, ok := errors.AsType[protectedError](err); ok {
+			skipped = err
+			if len(args) > 1 {
+				_, _ = fmt.Fprintf(stderr, "Skipping %v\n", err)
+			}
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -186,6 +201,9 @@ func cleanPaths(args []string) ([]string, error) {
 			return nil, fmt.Errorf("%q syncs the whole folder; give it alone, without other paths", raw)
 		}
 		rels = append(rels, rel)
+	}
+	if len(rels) == 0 {
+		return nil, fmt.Errorf("nothing to sync: %w", skipped)
 	}
 	kept := make([]string, 0, len(rels))
 	for _, rel := range rels {
@@ -249,7 +267,7 @@ func endpoints(target, rel string, push bool) (src, dst string) {
 func run(cmd *cobra.Command, factory *app.Factory, push bool, args []string, opts options) error {
 	ctx := cmd.Context()
 	stderr := cmd.ErrOrStderr()
-	rels, err := cleanPaths(args)
+	rels, err := cleanPaths(args, stderr)
 	if err != nil {
 		return err
 	}
