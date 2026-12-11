@@ -146,8 +146,8 @@ func TestFilesPullBuildsRsyncArgs(t *testing.T) {
 }
 
 func TestFilesRsyncArgs(t *testing.T) {
-	got := rsyncArgs(true, "ssh -T", true, true, []string{"node_modules", "/vendor/"}, []string{"a", "c"}, "b")
-	want := []string{"-az", "-e", "ssh -T", "--progress", "--exclude=/.git/", "--exclude=/.fortrabbit/", "--exclude=/.ddev/", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--exclude=node_modules", "--exclude=/vendor/", "--dry-run", "-v", "--delete", "--", "a", "c", "b"}
+	got := rsyncArgs(true, "ssh -T", true, true, []string{"node_modules", "/vendor/"}, "a", "b")
+	want := []string{"-az", "-e", "ssh -T", "--progress", "--exclude=/.git/", "--exclude=/.fortrabbit/", "--exclude=/.ddev/", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--exclude=node_modules", "--exclude=/vendor/", "--dry-run", "-v", "--delete", "--", "a", "b"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rsyncArgs = %q", got)
 	}
@@ -543,7 +543,7 @@ func TestUserExcludesWithRsync(t *testing.T) {
 		}
 	}
 	run := func(extra []string, from, to string) {
-		args := rsyncArgs(false, "ssh", false, false, extra, []string{from}, to)[3:]
+		args := rsyncArgs(false, "ssh", false, false, extra, from, to)[3:]
 		if output, err := exec.Command("rsync", append([]string{"-r"}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("rsync: %v\n%s", err, output)
 		}
@@ -580,15 +580,10 @@ func TestFilesCleanPaths(t *testing.T) {
 			t.Fatalf("%s: cleanPaths(%q) = %q, %v; want %q", name, c.args, got, err, c.want)
 		}
 	}
-	for _, args := range [][]string{{"content", ""}, {".", "content"}, {"content", "./"}} {
-		if _, err := cleanPaths(args); err == nil || !strings.Contains(err.Error(), "syncs the whole folder") {
-			t.Fatalf("cleanPaths(%q) = %v; want an error", args, err)
+	for want, args := range map[string][]string{"syncs the whole folder": {".", "content"}, "empty path": {"content", ""}, "an empty path": {""}} {
+		if _, err := cleanPaths(args); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("cleanPaths(%q) = %v; want %q", args, err, want)
 		}
-	}
-	groups := groupByParent([]string{"content", "resources/blueprints", "users", "resources/forms", "public/assets"})
-	want := []group{{".", []string{"content", "users"}}, {"resources", []string{"resources/blueprints", "resources/forms"}}, {"public", []string{"public/assets"}}}
-	if !slices.EqualFunc(groups, want, func(a, b group) bool { return a.parent == b.parent && slices.Equal(a.rels, b.rels) }) {
-		t.Fatalf("groupByParent = %q", groups)
 	}
 }
 
@@ -614,7 +609,8 @@ func TestFilesPushSeveralPaths(t *testing.T) {
 	}
 	remote := "en-abc123@ssh.us-e1a.frbit.app:/data/www/"
 	want := [][]string{
-		{"./content", "./users", remote},
+		{"./content", remote},
+		{"./users", remote},
 		{"./resources/blueprints", remote + "resources/"},
 		{"./public/assets", remote + "public/"},
 	}
@@ -622,9 +618,8 @@ func TestFilesPushSeveralPaths(t *testing.T) {
 		t.Fatalf("ran %q", fake.syncs)
 	}
 	for i, sync := range fake.syncs {
-		dash := slices.Index(sync, "--")
-		if !slices.Equal(sync[dash+1:], want[i]) {
-			t.Fatalf("sync %d: %q; want %q", i, sync[dash+1:], want[i])
+		if got := sync[len(sync)-2:]; !slices.Equal(got, want[i]) {
+			t.Fatalf("sync %d: %q; want %q", i, got, want[i])
 		}
 	}
 
@@ -655,18 +650,17 @@ func TestFilesPullSeveralPaths(t *testing.T) {
 		t.Fatalf("stderr lacks %q: %q", want, stderr)
 	}
 
-	// Exit 23 (a path missing on the environment) lets the other calls run; any other failure stops.
+	// Exit 23 (a path missing on the environment) lets the other paths sync; any other failure stops.
 	remote := "en-abc123@ssh.us-e1a.frbit.app:/data/www/"
-	fake = &fakeRunner{errs: []error{exitError(23), nil}}
+	fake = &fakeRunner{errs: []error{nil, exitError(23), nil}}
 	_, _, err = execute(t, dir, invocation{runner: fake, args: []string{"files", "pull", "content", "nope", "resources/blueprints", "-e", "en-abc123"}})
-	if err == nil || !strings.Contains(err.Error(), "exit code 23") || len(fake.syncs) != 2 {
+	if err == nil || !strings.Contains(err.Error(), "exit code 23") || len(fake.syncs) != 3 {
 		t.Fatalf("23: %v, %q", err, fake.syncs)
 	}
-	if got := fake.syncs[0][len(fake.syncs[0])-3:]; !slices.Equal(got, []string{remote + "content", remote + "nope", "./"}) {
-		t.Fatalf("first sync %q", got)
-	}
-	if got := fake.syncs[1][len(fake.syncs[1])-2:]; !slices.Equal(got, []string{remote + "resources/blueprints", "./resources/"}) {
-		t.Fatalf("second sync %q", got)
+	for i, want := range [][]string{{remote + "content", "./"}, {remote + "nope", "./"}, {remote + "resources/blueprints", "./resources/"}} {
+		if got := fake.syncs[i][len(fake.syncs[i])-2:]; !slices.Equal(got, want) {
+			t.Fatalf("sync %d: %q; want %q", i, got, want)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "resources")); err != nil {
 		t.Fatalf("local parent not created: %v", err)
@@ -677,32 +671,18 @@ func TestFilesPullSeveralPaths(t *testing.T) {
 	}
 }
 
-// TestSeveralSourcesDeleteOnlyInsideThem runs the shape of a grouped push with the local rsync: --delete stays inside the synced folders.
-func TestSeveralSourcesDeleteOnlyInsideThem(t *testing.T) {
-	if _, err := exec.LookPath("rsync"); err != nil {
-		t.Skip("rsync not installed")
+func TestFilesPushFailsOnUnreadablePath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "file"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	src, dst := t.TempDir(), t.TempDir()
-	for _, name := range []string{"resources/blueprints/b.yaml", "resources/forms/f.yaml"} {
-		_ = os.MkdirAll(filepath.Dir(filepath.Join(src, name)), 0o755)
-		if err := os.WriteFile(filepath.Join(src, name), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(filepath.Join(dir, "content"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for _, name := range []string{"resources/other/keep", "resources/top", "resources/forms/stale"} {
-		_ = os.MkdirAll(filepath.Dir(filepath.Join(dst, name)), 0o755)
-		if err := os.WriteFile(filepath.Join(dst, name), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	args := rsyncArgs(false, "ssh", false, true, nil, []string{src + "/resources/blueprints", src + "/resources/forms"}, dst+"/resources/")[3:]
-	if output, err := exec.Command("rsync", append([]string{"-r"}, args...)...).CombinedOutput(); err != nil {
-		t.Fatalf("rsync: %v\n%s", err, output)
-	}
-	exists := func(name string) bool { _, err := os.Stat(filepath.Join(dst, name)); return err == nil }
-	for name, want := range map[string]bool{"resources/blueprints/b.yaml": true, "resources/forms/f.yaml": true, "resources/other/keep": true, "resources/top": true, "resources/forms/stale": false} {
-		if exists(name) != want {
-			t.Errorf("%s exists = %v", name, !want)
-		}
+	// file/x is ENOTDIR, not a missing path, so it fails instead of being skipped.
+	fake := &fakeRunner{}
+	_, _, err := execute(t, dir, invocation{runner: fake, args: []string{"files", "push", "content", "file/x", "-e", "en-abc123", "--confirm", "en-abc123"}})
+	if err == nil || !strings.Contains(err.Error(), "not a directory") || len(fake.syncs) != 0 {
+		t.Fatalf("%v, %q", err, fake.syncs)
 	}
 }
