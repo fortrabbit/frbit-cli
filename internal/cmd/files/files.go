@@ -39,7 +39,7 @@ func NewCmdFiles(factory *app.Factory) *cobra.Command {
 }
 
 // sharedHelp ends the long help of pull and push.
-const sharedHelp = `Files named like the default outputs of db pull and backups download (en-*.sql.gz, ba-*-database*, ba-*-files*) and .frbit-* temp files are never copied or deleted, at any depth. Without a path, .git/, .fortrabbit/, .ddev/, .env and .env.* in the current folder and in /data/www/ are never copied or deleted either; these are anchored at the top of the transfer, so they do not apply inside a synced subfolder.
+const sharedHelp = `Files named like the default outputs of db pull and backups download (en-*.sql.gz, ba-*-database*, ba-*-files*) and .frbit-* temp files are never copied or deleted, at any depth. Without a path, .git/, .fortrabbit/, .ddev/, .env and .env.* in the current folder and in /data/www/ are never copied or deleted either. A path into .git, .fortrabbit or .ddev at any depth, a .env or .env.* in the project folder itself, and a path named like the files above are refused; a .env in a subfolder, such as config/.env, syncs like any file.
 
 --exclude <pattern> leaves more files out, and can be repeated. It takes an rsync pattern: node_modules or uploads/cache match at the end of a path at any depth, and a leading / anchors a pattern at the top of the transfer, which is the project folder without a path and the parent of the synced folder with one (/vendor/ without a path, /uploads/cache/ for web/uploads). Excluded files are neither copied nor deleted.
 
@@ -120,15 +120,51 @@ func cleanPath(raw string) (string, error) {
 		}
 	}
 	clean := path.Clean("./" + raw)
-	// The repository, the link folder and the local DDEV config are never a sync target: files from an environment are untrusted, hooks would run locally, and .ddev holds local dumps.
-	first, _, _ := strings.Cut(clean, "/")
-	// Compared case-insensitively, since .DDEV is the same folder on a case-insensitive file system.
-	for _, kept := range []string{".git", ".fortrabbit", ".ddev"} {
-		if strings.EqualFold(first, kept) {
-			return "", fmt.Errorf("%s is inside %s; frbit files does not sync it", raw, kept)
+	// A repository, the link folder and the DDEV config are never a sync target, at any depth: files from an environment are untrusted, hooks would run locally, and .ddev holds local dumps.
+	for _, part := range strings.Split(clean, "/") {
+		// Compared case-insensitively, since .DDEV is the same folder on a case-insensitive file system.
+		for _, kept := range []string{".git", ".fortrabbit", ".ddev"} {
+			if strings.EqualFold(part, kept) {
+				return "", fmt.Errorf("%s is inside %s; frbit files does not sync it", raw, kept)
+			}
+		}
+	}
+	// A path the excludes would skip copies nothing; the anchored ones (the root .env) only guard the top of the project.
+	base := path.Base(clean)
+	for _, pattern := range excludes {
+		pattern = strings.TrimPrefix(pattern, "--exclude=")
+		if strings.HasPrefix(pattern, "/") && strings.Contains(clean, "/") {
+			continue
+		}
+		if matched, _ := path.Match(strings.Trim(pattern, "/"), base); matched {
+			return "", fmt.Errorf("%s matches %s, which frbit files never syncs", raw, pattern)
 		}
 	}
 	return clean, nil
+}
+
+// mkdirParent creates the local parent of rel and returns a function that removes the folders it created again while they are empty.
+func mkdirParent(rel string) (func(), error) {
+	parent := path.Dir(rel)
+	first := ""
+	for dir := parent; dir != "."; dir = path.Dir(dir) {
+		if _, err := os.Lstat(dir); err != nil {
+			first = dir
+		}
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return nil, err
+	}
+	return func() {
+		if first == "" {
+			return
+		}
+		for dir := parent; ; dir = path.Dir(dir) {
+			if os.Remove(dir) != nil || dir == first {
+				return
+			}
+		}
+	}, nil
 }
 
 // cleanPaths cleans every argument and drops duplicates and paths inside another one; no argument is ".", which cannot be combined.
@@ -166,13 +202,17 @@ func cleanPaths(args []string) ([]string, error) {
 // excludes keep the repository, its link file, the local DDEV config and local secrets (top level only) and dumps, backups and temp files (any depth) out of a sync and a --delete.
 var excludes = []string{"--exclude=/.git/", "--exclude=/.fortrabbit/", "--exclude=/.ddev/", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*"}
 
-// rsyncArgs builds the rsync arguments, with --progress on a terminal; "--" ends the options before the paths.
-func rsyncArgs(interactive bool, rsh string, dryRun, del bool, extra []string, src, dst string) []string {
+// rsyncArgs builds the rsync arguments, with --progress on a terminal and the anchored excludes only for a whole-folder sync, since with a path they match nothing but the path itself.
+func rsyncArgs(interactive bool, rsh string, dryRun, del, whole bool, extra []string, src, dst string) []string {
 	args := []string{"-az", "-e", rsh}
 	if interactive {
 		args = append(args, "--progress")
 	}
-	args = append(args, excludes...)
+	for _, pattern := range excludes {
+		if whole || !strings.HasPrefix(pattern, "--exclude=/") {
+			args = append(args, pattern)
+		}
+	}
 	for _, pattern := range extra {
 		args = append(args, "--exclude="+pattern)
 	}
@@ -319,14 +359,18 @@ func run(cmd *cobra.Command, factory *app.Factory, push bool, args []string, opt
 		if len(rels) > 1 {
 			_, _ = fmt.Fprintf(stderr, "Syncing %s\n", rel)
 		}
-		if parent := path.Dir(rel); !push && !opts.dryRun && parent != "." {
-			if err := os.MkdirAll(parent, 0o755); err != nil {
+		undo := func() {}
+		if !push && !opts.dryRun && path.Dir(rel) != "." {
+			if undo, err = mkdirParent(rel); err != nil {
 				return err
 			}
 		}
 		src, dst := endpoints(target, rel, push)
 		tail := sshexec.NewTail(stderr)
-		err := runner.Run(ctx, "rsync", rsyncArgs(interactive, rsh, opts.dryRun, opts.delete, opts.excludes, src, dst), stdin, cmd.OutOrStdout(), tail)
+		err := runner.Run(ctx, "rsync", rsyncArgs(interactive, rsh, opts.dryRun, opts.delete, whole, opts.excludes, src, dst), stdin, cmd.OutOrStdout(), tail)
+		if err != nil {
+			undo()
+		}
 		if err != nil && ctx.Err() != nil {
 			_, remote := listPaths(dir, []string{rel})
 			_, _ = fmt.Fprintf(stderr, "Cancelled: the sync of %s stopped partway; some files may be copied and others not.\n", remote)

@@ -127,9 +127,9 @@ func TestFilesPullBuildsRsyncArgs(t *testing.T) {
 		{[]string{"files", "pull", "--environment", "en-abc123", "--confirm", "en-abc123"},
 			[]string{"-az", "-e", sshE, "--exclude=/.git/", "--exclude=/.fortrabbit/", "--exclude=/.ddev/", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/", "./"}},
 		{[]string{"files", "pull", "web/uploads/", "--environment", "en-abc123", "--delete", "--confirm", "en-abc123"},
-			[]string{"-az", "-e", sshE, "--exclude=/.git/", "--exclude=/.fortrabbit/", "--exclude=/.ddev/", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--delete", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/web/uploads", "./web/"}},
+			[]string{"-az", "-e", sshE, "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--delete", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/web/uploads", "./web/"}},
 		{[]string{"files", "pull", "./storage", "--environment", "en-abc123", "--dry-run"},
-			[]string{"-az", "-e", sshE, "--exclude=/.git/", "--exclude=/.fortrabbit/", "--exclude=/.ddev/", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--dry-run", "-v", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/storage", "./"}},
+			[]string{"-az", "-e", sshE, "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--dry-run", "-v", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/storage", "./"}},
 	}
 	for _, c := range cases {
 		fake := &fakeRunner{}
@@ -146,7 +146,7 @@ func TestFilesPullBuildsRsyncArgs(t *testing.T) {
 }
 
 func TestFilesRsyncArgs(t *testing.T) {
-	got := rsyncArgs(true, "ssh -T", true, true, []string{"node_modules", "/vendor/"}, "a", "b")
+	got := rsyncArgs(true, "ssh -T", true, true, true, []string{"node_modules", "/vendor/"}, "a", "b")
 	want := []string{"-az", "-e", "ssh -T", "--progress", "--exclude=/.git/", "--exclude=/.fortrabbit/", "--exclude=/.ddev/", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--exclude=node_modules", "--exclude=/vendor/", "--dry-run", "-v", "--delete", "--", "a", "b"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rsyncArgs = %q", got)
@@ -161,6 +161,8 @@ func TestFilesRejectsParentPath(t *testing.T) {
 		"a;id": "characters other than", "$(id)": "characters other than", "a b": "characters other than",
 		`.\./x`: "backslash", `web\uploads`: "backslash",
 		".git/hooks": "inside .git", "./.git": "inside .git", ".fortrabbit": "inside .fortrabbit", ".fortrabbit/environments.yml": "inside .fortrabbit", ".ddev": "inside .ddev", ".ddev/.downloads/db.sql.gz": "inside .ddev", ".DDEV": "inside .ddev", ".Git/hooks": "inside .git",
+		"web/.git": "inside .git", "web/.git/hooks": "inside .git", "a/.DDEV/x": "inside .ddev", "sites/.fortrabbit": "inside .fortrabbit",
+		".env": "matches /.env,", "./.env": "matches /.env,", ".env.production": "matches /.env.*", "web/en-abc123.sql.gz": "matches en-*.sql.gz", "ba-abc123-files.zip": "matches ba-*-files*", "storage/.frbit-tmp": "matches .frbit-*",
 	}
 	for path, want := range cases {
 		for _, command := range []string{"pull", "push"} {
@@ -179,7 +181,7 @@ func TestFilesRejectsParentPath(t *testing.T) {
 			}
 		}
 	}
-	for path, want := range map[string]string{"": ".", ".": ".", "./": ".", "a/b/": "a/b", "a//b": "a/b", "a/./b": "a/b", "web/..x": "web/..x"} {
+	for path, want := range map[string]string{"": ".", ".": ".", "./": ".", "a/b/": "a/b", "a//b": "a/b", "a/./b": "a/b", "web/..x": "web/..x", "config/.env": "config/.env", "web/.env.local": "web/.env.local"} {
 		got, err := cleanPath(path)
 		if err != nil || got != want {
 			t.Fatalf("cleanPath(%q) = %q, %v; want %q", path, got, err, want)
@@ -248,7 +250,7 @@ func TestFilesPushPromptsOnTTY(t *testing.T) {
 
 	fake = &fakeRunner{}
 	_, _, err = execute(t, dir, invocation{runner: fake, tty: true, stdin: strings.NewReader("en-abc123\n"), args: []string{"files", "push", "web/uploads", "--environment", "en-abc123"}})
-	want := []string{"-az", "-e", sshTTY, "--progress", "--exclude=/.git/", "--exclude=/.fortrabbit/", "--exclude=/.ddev/", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--", "./web/uploads", "en-abc123@ssh.us-e1a.frbit.app:/data/www/web/"}
+	want := []string{"-az", "-e", sshTTY, "--progress", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--", "./web/uploads", "en-abc123@ssh.us-e1a.frbit.app:/data/www/web/"}
 	if err != nil || len(fake.syncs) != 1 || !slices.Equal(fake.syncs[0], want) {
 		t.Fatalf("confirmed: %v, %q", err, fake.syncs)
 	}
@@ -543,7 +545,7 @@ func TestUserExcludesWithRsync(t *testing.T) {
 		}
 	}
 	run := func(extra []string, from, to string) {
-		args := rsyncArgs(false, "ssh", false, false, extra, from, to)[3:]
+		args := rsyncArgs(false, "ssh", false, false, strings.HasSuffix(from, "/"), extra, from, to)[3:]
 		if output, err := exec.Command("rsync", append([]string{"-r"}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("rsync: %v\n%s", err, output)
 		}
@@ -684,5 +686,46 @@ func TestFilesPushFailsOnUnreadablePath(t *testing.T) {
 	_, _, err := execute(t, dir, invocation{runner: fake, args: []string{"files", "push", "content", "file/x", "-e", "en-abc123", "--confirm", "en-abc123"}})
 	if err == nil || !strings.Contains(err.Error(), "not a directory") || len(fake.syncs) != 0 {
 		t.Fatalf("%v, %q", err, fake.syncs)
+	}
+}
+
+func TestFilesPullRemovesEmptyParentOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "public"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeRunner{err: exitError(23)}
+	if _, _, err := execute(t, dir, invocation{runner: fake, args: []string{"files", "pull", "public/build/assets", "web/uploads", "-e", "en-abc123"}}); err == nil || len(fake.syncs) != 2 {
+		t.Fatalf("%v, %q", err, fake.syncs)
+	}
+	for name, want := range map[string]bool{"public": true, "public/build": false, "web": false} {
+		if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != want {
+			t.Errorf("%s exists = %v", name, err == nil)
+		}
+	}
+	// A parent that rsync filled stays.
+	fake = &fakeRunner{err: exitError(23), onSync: func() { _ = os.WriteFile(filepath.Join(dir, "web", "partial"), []byte("x"), 0o600) }}
+	_, _, _ = execute(t, dir, invocation{runner: fake, args: []string{"files", "pull", "web/uploads", "-e", "en-abc123"}})
+	if _, err := os.Stat(filepath.Join(dir, "web", "partial")); err != nil {
+		t.Errorf("filled parent removed: %v", err)
+	}
+}
+
+func TestNestedEnvFileSyncsWithRsync(t *testing.T) {
+	if _, err := exec.LookPath("rsync"); err != nil {
+		t.Skip("rsync not installed")
+	}
+	src, dst := t.TempDir(), t.TempDir()
+	_ = os.MkdirAll(filepath.Join(src, "config"), 0o755)
+	if err := os.WriteFile(filepath.Join(src, "config", ".env"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Same shape as endpoints for a push of config/.env.
+	args := rsyncArgs(false, "ssh", false, false, false, nil, src+"/config/.env", dst+"/")[3:]
+	if output, err := exec.Command("rsync", append([]string{"-r"}, args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("rsync: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(dst, ".env")); err != nil {
+		t.Fatalf("config/.env not copied: %v", err)
 	}
 }
