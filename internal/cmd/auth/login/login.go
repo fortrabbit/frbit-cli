@@ -132,13 +132,9 @@ func runBrowser(options *Options) error {
 	if err := cmdutil.WarnNonDefaultHost(command, host); err != nil {
 		return err
 	}
-	dashboardURL, err := config.DashboardURL()
-	if err != nil {
-		return err
-	}
 
 	out := command.OutOrStdout()
-	loginOptions := oauth.Options{NameHint: options.Name, Host: host, DashboardURL: dashboardURL, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient}
+	loginOptions := oauth.Options{NameHint: options.Name, Host: host, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient}
 	if !options.NoBrowser {
 		loginOptions.OpenBrowser = options.Factory.OpenBrowser
 	}

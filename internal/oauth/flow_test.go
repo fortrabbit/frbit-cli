@@ -70,6 +70,7 @@ func (f *fakeServer) serve(writer http.ResponseWriter, request *http.Request) {
 			"token_endpoint":         f.issuer() + "/oauth2/token",
 			"revocation_endpoint":    f.issuer() + "/oauth2/revoke",
 			"scopes_supported":       []string{"mcp", "api"},
+			"dashboard_url":          dashboardURL,
 		})
 	case "/oauth2/revoke":
 		_ = request.ParseForm()
@@ -205,12 +206,11 @@ func TestLoginCompletesBrowserFlow(t *testing.T) {
 	host := fake.URL + "/"
 
 	credential, err := Login(context.Background(), Options{
-		Host:         host,
-		DashboardURL: dashboardURL,
-		OpenBrowser:  person.open,
-		Out:          &strings.Builder{},
-		Timeout:      5 * time.Second,
-		OnURL:        func(rawURL string, code string) error { shown, shownCode = rawURL, code; return nil },
+		Host:        host,
+		OpenBrowser: person.open,
+		Out:         &strings.Builder{},
+		Timeout:     5 * time.Second,
+		OnURL:       func(rawURL string, code string) error { shown, shownCode = rawURL, code; return nil },
 	})
 	if err != nil {
 		t.Fatalf("Login() error = %v", err)
@@ -239,7 +239,7 @@ func TestLoginIgnoresWrongState(t *testing.T) {
 	wrongState := func(string, string) url.Values { return url.Values{"code": {"stolen"}, "state": {"forged"}} }
 	person := &browser{t: t, fake: fake, callbacks: []func(string, string) url.Values{wrongState, validCallback}, responses: make(chan *http.Response, 2)}
 
-	credential, err := Login(context.Background(), Options{Host: fake.URL, DashboardURL: dashboardURL, OpenBrowser: person.open, Out: &strings.Builder{}, Timeout: 5 * time.Second})
+	credential, err := Login(context.Background(), Options{Host: fake.URL, OpenBrowser: person.open, Out: &strings.Builder{}, Timeout: 5 * time.Second})
 	if err != nil {
 		t.Fatalf("Login() error = %v", err)
 	}
@@ -268,7 +268,7 @@ func TestLoginRejectsMissingOrWrongIssuer(t *testing.T) {
 			}
 			person := &browser{t: t, fake: fake, callbacks: []func(string, string) url.Values{callback}, responses: make(chan *http.Response, 1)}
 
-			_, err := Login(context.Background(), Options{Host: fake.URL, DashboardURL: dashboardURL, OpenBrowser: person.open, Out: &strings.Builder{}, Timeout: 5 * time.Second})
+			_, err := Login(context.Background(), Options{Host: fake.URL, OpenBrowser: person.open, Out: &strings.Builder{}, Timeout: 5 * time.Second})
 			if err == nil || !strings.Contains(err.Error(), "sign-in came from issuer") {
 				t.Fatalf("Login() error = %v", err)
 			}
@@ -288,7 +288,7 @@ func TestLoginReportsDeniedConsent(t *testing.T) {
 	}
 	person := &browser{t: t, fake: fake, callbacks: []func(string, string) url.Values{denied}, responses: make(chan *http.Response, 1)}
 
-	_, err := Login(context.Background(), Options{Host: fake.URL, DashboardURL: dashboardURL, OpenBrowser: person.open, Out: &strings.Builder{}, Timeout: 5 * time.Second})
+	_, err := Login(context.Background(), Options{Host: fake.URL, OpenBrowser: person.open, Out: &strings.Builder{}, Timeout: 5 * time.Second})
 	if err == nil || !strings.Contains(err.Error(), "access_denied") || ErrorCode(err) != CodeAccessDenied {
 		t.Fatalf("Login() error = %v, code %q", err, ErrorCode(err))
 	}
@@ -319,7 +319,7 @@ func TestDeniedConsentAnswersPlainPageWithoutRedirect(t *testing.T) {
 		return nil
 	}
 
-	_, err := Login(context.Background(), Options{Host: fake.URL, DashboardURL: dashboardURL, OpenBrowser: opened, Out: &strings.Builder{}, Timeout: 5 * time.Second})
+	_, err := Login(context.Background(), Options{Host: fake.URL, OpenBrowser: opened, Out: &strings.Builder{}, Timeout: 5 * time.Second})
 	if ErrorCode(err) != CodeAccessDenied {
 		t.Fatalf("Login() error = %v", err)
 	}
@@ -373,7 +373,7 @@ func TestLoginPrintsURLWhenBrowserIsUnavailable(t *testing.T) {
 	output := &strings.Builder{}
 
 	_, err := Login(context.Background(), Options{
-		Host: fake.URL, DashboardURL: dashboardURL, Out: output, Timeout: 50 * time.Millisecond,
+		Host: fake.URL, Out: output, Timeout: 50 * time.Millisecond,
 		OpenBrowser: func(string) error { return errors.New("no browser") },
 	})
 	if err == nil {
@@ -387,7 +387,7 @@ func TestLoginPrintsURLWhenBrowserIsUnavailable(t *testing.T) {
 func TestLoginTimeoutNamesTokenStdin(t *testing.T) {
 	fake := newFakeServer(t)
 
-	_, err := Login(context.Background(), Options{Host: fake.URL, DashboardURL: dashboardURL, Out: &strings.Builder{}, Timeout: 50 * time.Millisecond})
+	_, err := Login(context.Background(), Options{Host: fake.URL, Out: &strings.Builder{}, Timeout: 50 * time.Millisecond})
 	if err == nil || !strings.Contains(err.Error(), "--token-stdin") || ErrorCode(err) != CodeTimeout {
 		t.Fatalf("Login() error = %v, code %q", err, ErrorCode(err))
 	}
@@ -404,7 +404,7 @@ func TestLoginRejectsHostWithoutAPIScope(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := Login(context.Background(), Options{Host: server.URL, DashboardURL: dashboardURL, Out: &strings.Builder{}, Timeout: time.Second})
+	_, err := Login(context.Background(), Options{Host: server.URL, Out: &strings.Builder{}, Timeout: time.Second})
 	if err == nil || !strings.Contains(err.Error(), "--token-stdin") {
 		t.Fatalf("Login() error = %v", err)
 	}
@@ -467,7 +467,7 @@ func TestLoginAnswersReplayAndOtherPaths(t *testing.T) {
 		return nil
 	}
 
-	if _, err := Login(context.Background(), Options{Host: fake.URL, DashboardURL: dashboardURL, OpenBrowser: open, Out: &strings.Builder{}, Timeout: 5 * time.Second}); err != nil {
+	if _, err := Login(context.Background(), Options{Host: fake.URL, OpenBrowser: open, Out: &strings.Builder{}, Timeout: 5 * time.Second}); err != nil {
 		t.Fatalf("Login() error = %v", err)
 	}
 	got := []int{<-statuses, <-statuses, <-statuses, <-statuses}
@@ -538,7 +538,7 @@ func TestDiscoverRejectsMetadataNamingAnotherIssuer(t *testing.T) {
 		}
 	})
 
-	_, err := Login(context.Background(), Options{Host: server.URL, DashboardURL: dashboardURL, Out: &strings.Builder{}, Timeout: time.Second,
+	_, err := Login(context.Background(), Options{Host: server.URL, Out: &strings.Builder{}, Timeout: time.Second,
 		OpenBrowser: func(string) error { t.Error("browser opened for a foreign issuer"); return nil }})
 	if err == nil || !strings.Contains(err.Error(), "names another issuer") {
 		t.Fatalf("Login() error = %v", err)
@@ -571,7 +571,7 @@ func TestLoginAuthorizeURLCarriesNameHint(t *testing.T) {
 			person := &browser{t: t, fake: fake, callbacks: []func(string, string) url.Values{validCallback}, responses: make(chan *http.Response, 1)}
 			shown := ""
 			options := tc.options
-			options.Host, options.DashboardURL, options.OpenBrowser, options.Out, options.Timeout = fake.URL, dashboardURL, person.open, &strings.Builder{}, 5*time.Second
+			options.Host, options.OpenBrowser, options.Out, options.Timeout = fake.URL, person.open, &strings.Builder{}, 5*time.Second
 			options.OnURL = func(rawURL string, _ string) error { shown = rawURL; return nil }
 			if _, err := Login(context.Background(), options); err != nil {
 				t.Fatalf("Login() error = %v", err)
@@ -631,7 +631,7 @@ func TestLoginPrintsTheConfirmationCode(t *testing.T) {
 	person := &browser{t: t, fake: fake, callbacks: []func(string, string) url.Values{validCallback}, responses: make(chan *http.Response, 1)}
 	output := &strings.Builder{}
 
-	if _, err := Login(context.Background(), Options{Host: fake.URL, DashboardURL: dashboardURL, OpenBrowser: person.open, Out: output, Timeout: 5 * time.Second}); err != nil {
+	if _, err := Login(context.Background(), Options{Host: fake.URL, OpenBrowser: person.open, Out: output, Timeout: 5 * time.Second}); err != nil {
 		t.Fatalf("Login() error = %v", err)
 	}
 	if !regexp.MustCompile(`Enter this code on the consent page: [A-Z]{4}-[A-Z]{4}`).MatchString(output.String()) {
