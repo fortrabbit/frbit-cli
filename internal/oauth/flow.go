@@ -35,12 +35,11 @@ const (
 )
 
 type Options struct {
-	Host         string
-	DashboardURL string
-	OpenBrowser  func(string) error
-	Out          io.Writer
-	Timeout      time.Duration
-	HTTPClient   *http.Client
+	Host        string
+	OpenBrowser func(string) error
+	Out         io.Writer
+	Timeout     time.Duration
+	HTTPClient  *http.Client
 	// OnURL replaces the default sign-in prompt on Out, for machine-readable output. It gets the URL and the confirmation code.
 	OnURL func(authorizeURL string, confirmationCode string) error
 	// NameHint suggests the name for a new account, sent as name_hint.
@@ -111,6 +110,7 @@ type serverMetadata struct {
 	TokenEndpoint         string   `json:"token_endpoint"`
 	RevocationEndpoint    string   `json:"revocation_endpoint"`
 	ScopesSupported       []string `json:"scopes_supported"`
+	DashboardURL          string   `json:"dashboard_url"`
 }
 
 func (m serverMetadata) clientID() string {
@@ -169,7 +169,7 @@ func Login(ctx context.Context, options Options) (credentials.Credential, error)
 	if err != nil {
 		return credentials.Credential{}, err
 	}
-	connectedURL, err := connectedURL(options.DashboardURL)
+	connectedURL, err := connectedURL(metadata.DashboardURL)
 	if err != nil {
 		return credentials.Credential{}, err
 	}
@@ -504,9 +504,8 @@ func isLoopback(host string) bool {
 }
 
 func connectedURL(dashboardURL string) (string, error) {
-	parsed, err := url.Parse(dashboardURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return "", fmt.Errorf("invalid dashboard URL %q", dashboardURL)
+	if _, err := checkEndpoint(dashboardURL); err != nil {
+		return "", fmt.Errorf("sign-in server metadata dashboard_url: %w", err)
 	}
 	return strings.TrimRight(dashboardURL, "/") + connectedPath, nil
 }
