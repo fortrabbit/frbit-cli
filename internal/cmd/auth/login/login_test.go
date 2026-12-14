@@ -562,7 +562,7 @@ func TestSignupGitHubSendsTheProviderHint(t *testing.T) {
 
 func TestSignupRefusesOtherProviders(t *testing.T) {
 	err := executeSignup(t, &app.Factory{}, "https://api.example", "gitlab")
-	if err == nil || !strings.Contains(err.Error(), `unknown sign-up provider "gitlab"`) {
+	if err == nil || !strings.Contains(err.Error(), `unknown Git provider "gitlab"`) {
 		t.Fatalf("err = %v", err)
 	}
 }

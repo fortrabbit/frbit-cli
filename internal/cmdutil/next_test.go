@@ -31,7 +31,7 @@ func TestWriteNextPrintsTheInstructionAndURL(t *testing.T) {
 	}
 }
 
-func TestWriteOpenStepNamesGitConnectForTheGitAppStep(t *testing.T) {
+func TestWriteOpenStepNamesGitInstallForTheGitAppStep(t *testing.T) {
 	url := "https://dash.example/git/connect?provider=github"
 	var out bytes.Buffer
 	you := api.You{Optional: []api.OptionalStep{{Step: GitAppStep, URL: &url}}}

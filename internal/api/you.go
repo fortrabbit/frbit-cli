@@ -27,7 +27,6 @@ type You struct {
 	Name                    string         `json:"name"`
 	Next                    *Step          `json:"next"`
 	Optional                []OptionalStep `json:"optional"`
-	GitAccountConnected     bool           `json:"gitAccountConnected"`
 	GitAppInstalled         bool           `json:"gitAppInstalled"`
 	GitUsername             string         `json:"gitUsername"`
 	GitInstallationAccounts []string       `json:"gitInstallationAccounts"`

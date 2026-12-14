@@ -21,8 +21,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const providerGitHub = "github"
-
 var (
 	pollInterval   = 3 * time.Second
 	installTimeout = 15 * time.Minute
@@ -34,19 +32,16 @@ func NewCmdInstall(factory *app.Factory) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "install [provider]",
 		Short: "Install the fortrabbit GitHub App in the dashboard and wait for it",
-		Long: `Install the fortrabbit GitHub App to deploy from repositories. The provider defaults to github,
-the only one today.
+		Long: `Install the fortrabbit GitHub App to deploy from repositories. The provider is optional: github is the only one.
 
-Opens the dashboard install page in the browser unless --no-browser is set. The page lets GitHub
-authorize repository access first when needed, then opens GitHub's install screen. The command
-waits up to 15 minutes for the installation, then prints the GitHub user and the accounts and orgs
-the app is installed on. With the app installed, it prints them right away; --add installs it on
-another account or org.`,
+Opens the dashboard install page in the browser unless --no-browser is set, waits up to 15 minutes for the installation,
+then prints the GitHub user and the accounts and orgs the app is installed on. With the app installed, it prints them
+right away; --add installs it on another account or org.`,
 		Example:   "  frbit git install\n  frbit git install --add\n  frbit git install github --no-browser",
 		Args:      cobra.MaximumNArgs(1),
-		ValidArgs: []string{providerGitHub},
+		ValidArgs: []string{cmdutil.GitHubProvider},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := checkProvider(args); err != nil {
+			if _, err := cmdutil.GitProvider(args); err != nil {
 				return err
 			}
 			return runInstall(cmd, factory, noBrowser, add)
@@ -106,16 +101,9 @@ type installation struct {
 func installationsOf(you api.You) []installation {
 	list := make([]installation, 0, len(you.GitInstallationAccounts))
 	for _, account := range you.GitInstallationAccounts {
-		list = append(list, installation{Provider: providerGitHub, Account: account, User: you.GitUsername})
+		list = append(list, installation{Provider: cmdutil.GitHubProvider, Account: account, User: you.GitUsername})
 	}
 	return list
-}
-
-func checkProvider(args []string) error {
-	if len(args) == 0 || strings.EqualFold(args[0], providerGitHub) {
-		return nil
-	}
-	return fmt.Errorf("unknown Git provider %q; the only provider is %s", args[0], providerGitHub)
 }
 
 func runInstall(cmd *cobra.Command, factory *app.Factory, noBrowser, add bool) error {
@@ -172,7 +160,7 @@ func installPage(you api.You, add bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	query := url.Values{"provider": {providerGitHub}, "person": {you.PublicID}}
+	query := url.Values{"provider": {cmdutil.GitHubProvider}, "person": {you.PublicID}}
 	if add {
 		query.Set("add", "1")
 	}
@@ -201,7 +189,7 @@ func waitForInstallation(ctx context.Context, client *api.Client, done func(api.
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				timeout := fmt.Errorf("the fortrabbit GitHub App was not installed within %d minutes. An organization install may wait for an owner's approval, or the app went to a GitHub account the connected GitHub user can't reach; run "+cmdutil.GitInstallCommand+" again", int(installTimeout.Minutes()))
+				timeout := fmt.Errorf("the fortrabbit GitHub App was not installed within %d minutes. An organization install may wait for an owner's approval, or the app went to a GitHub account your GitHub user can't reach; run "+cmdutil.GitInstallCommand+" again", int(installTimeout.Minutes()))
 				if lastErr != nil {
 					return api.You{}, fmt.Errorf("%w (last check failed: %v)", timeout, lastErr)
 				}

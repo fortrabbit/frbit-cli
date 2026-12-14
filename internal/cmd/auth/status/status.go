@@ -117,10 +117,7 @@ func report(options *Options) error {
 			return err
 		}
 	}
-	if err := cmdutil.WriteNext(out, you.You.Next); err != nil {
-		return err
-	}
-	return cmdutil.WriteOpenStep(out, you.You, cmdutil.GitAppStep, cmdutil.GitAppInstruction, cmdutil.GitInstallCommand)
+	return cmdutil.WriteNextSteps(out, you.You)
 }
 
 func writeJSON(writer io.Writer, value any) error {

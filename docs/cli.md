@@ -79,7 +79,7 @@ Sign up with GitHub in one go:
 frbit auth signup github
 ```
 
-The browser opens GitHub's "Authorize fortrabbit" screen right away. GitHub returns to the dashboard, which creates the account, or signs in an account that already logs in with that GitHub user. The rest works like `frbit auth login`, with the same options except `--token-stdin`. After the consent page, the done page offers the fortrabbit GitHub App install, which `frbit git install` also starts. Without a provider, `frbit auth signup` is the same as `frbit auth login`.
+The browser opens GitHub's "Authorize fortrabbit" screen right away. GitHub returns to the dashboard, which creates the account, or signs in an account that already logs in with that GitHub user. The rest works like `frbit auth login`, with the same options except `--token-stdin`: after the consent page, the browser shows that the CLI is logged in. Signing up with GitHub does not install the fortrabbit GitHub App; run `frbit git install` for that. Without a provider, `frbit auth signup` is the same as `frbit auth login`.
 
 Verify the active credential at any time. It shows the profile, host, credential kind, expiry, and the next setup step. With `--json` it prints one line with `"status": "signed_in"` and the same fields, `{"status": "signed_out"}` (exit 0) without a credential, or `{"status": "error", "error": …}` (exit 1):
 
@@ -234,7 +234,7 @@ Pass `--root-path public` to set the folder of the repository the web server ser
 
 Pass `--deploy` to start the initial deployment as part of creation. It requires Git configuration: `apps create` needs both `--repository` and `--branch`. Without `--deploy`, creating an app does not start a deployment.
 
-An app created without `--repository` while the fortrabbit GitHub App is not installed ends with the hint to run `frbit git install`. When `--repository` names a repository the fortrabbit GitHub App can't see, the error names `frbit git install`, or `frbit git install --add` to install it on the repository's owner.
+An app created without a repository while the fortrabbit GitHub App is not installed ends with the hint to run `frbit git install`. When the repository, from `--repository` or the `--file` body, is one the fortrabbit GitHub App can't access, the error says what is missing: `frbit git install` without an installation, `frbit git install --add` when the app is not installed on the repository's owner, or, when it is, granting the app access to the repository on GitHub with "Manage on GitHub" on the GitHub App tab of the dashboard (`/you/git-apps`).
 
 ### Billed creates
 

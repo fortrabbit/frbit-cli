@@ -21,12 +21,12 @@ import (
 const (
 	stepURL      = "https://dash.example/git/connect?provider=github&person=pe-abc123"
 	installStep  = `{"step":"install_git_app","done":false,"instruction":"Install the fortrabbit GitHub App to deploy from a repository.","url":"` + stepURL + `"}`
-	notConnected = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":false,"gitAppInstalled":false,"gitUsername":null,"gitInstallationAccounts":[],"next":{"step":"ready","instruction":"Nothing open.","url":null},"optional":[` + installStep + `]}`
-	connected    = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitAppInstalled":true,"gitUsername":"ada","gitInstallationAccounts":["ada","acme"],"next":{"step":"ready","instruction":"Nothing open.","url":null},"optional":[]}`
-	addedOrg     = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitAppInstalled":true,"gitUsername":"ada","gitInstallationAccounts":["ada","acme","umbrella"],"optional":[]}`
-	noInstalls   = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitAppInstalled":false,"gitUsername":"ada","gitInstallationAccounts":[],"optional":[` + installStep + `]}`
-	suspended    = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitAppInstalled":false,"gitUsername":"ada","gitInstallationAccounts":[],"optional":[{"step":"install_git_app","done":false,"instruction":"Unsuspend the fortrabbit GitHub App on GitHub to deploy from a repository.","url":"https://dash.example/you/git-apps"}]}`
-	noStep       = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":false,"gitAppInstalled":false,"gitInstallationAccounts":[],"optional":[]}`
+	notInstalled = `{"publicId":"pe-abc123","email":"ada@example.com","gitAppInstalled":false,"gitUsername":null,"gitInstallationAccounts":[],"next":{"step":"ready","instruction":"Nothing open.","url":null},"optional":[` + installStep + `]}`
+	installed    = `{"publicId":"pe-abc123","email":"ada@example.com","gitAppInstalled":true,"gitUsername":"ada","gitInstallationAccounts":["ada","acme"],"next":{"step":"ready","instruction":"Nothing open.","url":null},"optional":[]}`
+	addedOrg     = `{"publicId":"pe-abc123","email":"ada@example.com","gitAppInstalled":true,"gitUsername":"ada","gitInstallationAccounts":["ada","acme","umbrella"],"optional":[]}`
+	noInstalls   = `{"publicId":"pe-abc123","email":"ada@example.com","gitAppInstalled":false,"gitUsername":"ada","gitInstallationAccounts":[],"optional":[` + installStep + `]}`
+	suspended    = `{"publicId":"pe-abc123","email":"ada@example.com","gitAppInstalled":false,"gitUsername":"ada","gitInstallationAccounts":[],"optional":[{"step":"install_git_app","done":false,"instruction":"Unsuspend the fortrabbit GitHub App on GitHub to deploy from a repository.","url":"https://dash.example/you/git-apps"}]}`
+	noStep       = `{"publicId":"pe-abc123","email":"ada@example.com","gitAppInstalled":false,"gitInstallationAccounts":[],"optional":[]}`
 )
 
 func run(t *testing.T, responses []string, opened *[]string, args ...string) (string, int, error) {
@@ -87,7 +87,7 @@ func fastPolling(t *testing.T, timeout time.Duration) {
 func TestInstallOpensTheStepURLAndWaits(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, calls, err := run(t, []string{notConnected, noInstalls, connected}, &opened, "git", "install")
+	out, calls, err := run(t, []string{notInstalled, noInstalls, installed}, &opened, "git", "install")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestInstallOpensTheStepURLAndWaits(t *testing.T) {
 func TestInstallNoBrowserPrintsTheURLOnly(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, _, err := run(t, []string{noInstalls, connected}, &opened, "git", "install", "GitHub", "--no-browser")
+	out, _, err := run(t, []string{noInstalls, installed}, &opened, "git", "install", "GitHub", "--no-browser")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestInstallNoBrowserPrintsTheURLOnly(t *testing.T) {
 
 func TestInstallWhenInstalledPrintsTheAccountWithoutBrowser(t *testing.T) {
 	var opened []string
-	out, calls, err := run(t, []string{connected}, &opened, "git", "install")
+	out, calls, err := run(t, []string{installed}, &opened, "git", "install")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestInstallWhenInstalledPrintsTheAccountWithoutBrowser(t *testing.T) {
 func TestInstallAddWaitsForAnotherInstallation(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, calls, err := run(t, []string{connected, connected, addedOrg}, &opened, "git", "install", "--add")
+	out, calls, err := run(t, []string{installed, installed, addedOrg}, &opened, "git", "install", "--add")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestInstallAddWaitsForAnotherInstallation(t *testing.T) {
 func TestInstallNamesTheUnsuspendStep(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, _, err := run(t, []string{suspended, connected}, &opened, "git", "install")
+	out, _, err := run(t, []string{suspended, installed}, &opened, "git", "install")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestInstallAddStartsOnTheInstallPageWhenSuspended(t *testing.T) {
 func TestInstallFallsBackToTheDashboardInstallPage(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	_, _, err := run(t, []string{noStep, connected}, &opened, "git", "install")
+	_, _, err := run(t, []string{noStep, installed}, &opened, "git", "install")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestInstallFallsBackToTheDashboardInstallPage(t *testing.T) {
 func TestInstallTimesOut(t *testing.T) {
 	fastPolling(t, 20*time.Millisecond)
 	var opened []string
-	_, _, err := run(t, []string{notConnected}, &opened, "git", "install", "--no-browser")
+	_, _, err := run(t, []string{notInstalled}, &opened, "git", "install", "--no-browser")
 	if err == nil || !strings.Contains(err.Error(), "owner's approval") || !strings.Contains(err.Error(), "run frbit git install again") {
 		t.Fatalf("err = %v", err)
 	}
@@ -192,7 +192,7 @@ func TestInstallTimesOut(t *testing.T) {
 
 func TestInstallRefusesOtherProviders(t *testing.T) {
 	var opened []string
-	_, calls, err := run(t, []string{connected}, &opened, "git", "install", "gitlab")
+	_, calls, err := run(t, []string{installed}, &opened, "git", "install", "gitlab")
 	if err == nil || !strings.Contains(err.Error(), `unknown Git provider "gitlab"`) || calls != 0 {
 		t.Fatalf("err = %v, calls = %d", err, calls)
 	}
@@ -200,7 +200,7 @@ func TestInstallRefusesOtherProviders(t *testing.T) {
 
 func TestInstallationsTable(t *testing.T) {
 	var opened []string
-	out, _, err := run(t, []string{connected}, &opened, "git", "installations")
+	out, _, err := run(t, []string{installed}, &opened, "git", "installations")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,9 +214,9 @@ func TestInstallationsTable(t *testing.T) {
 func TestInstallationsJSON(t *testing.T) {
 	var opened []string
 	for raw, want := range map[string]string{
-		connected:    `[{"provider":"github","account":"ada","user":"ada"},{"provider":"github","account":"acme","user":"ada"}]`,
+		installed:    `[{"provider":"github","account":"ada","user":"ada"},{"provider":"github","account":"acme","user":"ada"}]`,
 		noInstalls:   `[]`,
-		notConnected: `[]`,
+		notInstalled: `[]`,
 	} {
 		out, _, err := run(t, []string{raw}, &opened, "git", "installations", "--json")
 		if err != nil {
@@ -231,7 +231,7 @@ func TestInstallationsJSON(t *testing.T) {
 
 func TestInstallationsWithoutInstallation(t *testing.T) {
 	var opened []string
-	out, _, err := run(t, []string{notConnected}, &opened, "git", "installations")
+	out, _, err := run(t, []string{notInstalled}, &opened, "git", "installations")
 	if err != nil || !strings.Contains(out, "frbit git install\n") {
 		t.Fatalf("output = %q, err = %v", out, err)
 	}
@@ -240,7 +240,7 @@ func TestInstallationsWithoutInstallation(t *testing.T) {
 func TestInstallKeepsWaitingThroughServerErrors(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, calls, err := run(t, []string{notConnected, "status:502", connected}, &opened, "git", "install", "--no-browser")
+	out, calls, err := run(t, []string{notInstalled, "status:502", installed}, &opened, "git", "install", "--no-browser")
 	if err != nil || calls != 3 || !strings.Contains(out, "GitHub user: ada") {
 		t.Fatalf("output = %q, calls = %d, err = %v", out, calls, err)
 	}
@@ -249,7 +249,7 @@ func TestInstallKeepsWaitingThroughServerErrors(t *testing.T) {
 func TestInstallStopsOnAClientError(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	_, calls, err := run(t, []string{notConnected, "status:403", connected}, &opened, "git", "install", "--no-browser")
+	_, calls, err := run(t, []string{notInstalled, "status:403", installed}, &opened, "git", "install", "--no-browser")
 	if err == nil || calls != 2 {
 		t.Fatalf("calls = %d, err = %v", calls, err)
 	}
@@ -258,7 +258,7 @@ func TestInstallStopsOnAClientError(t *testing.T) {
 func TestInstallStopsOnAnUnreadableAnswer(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	_, calls, err := run(t, []string{notConnected, "garbage", connected}, &opened, "git", "install", "--no-browser")
+	_, calls, err := run(t, []string{notInstalled, "garbage", installed}, &opened, "git", "install", "--no-browser")
 	if err == nil || calls != 2 {
 		t.Fatalf("calls = %d, err = %v", calls, err)
 	}
