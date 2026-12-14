@@ -162,29 +162,22 @@ func runConnect(cmd *cobra.Command, factory *app.Factory, noBrowser, add bool) e
 }
 
 // installPage is the dashboard page of the install_git_app step, which checks the person in the browser before it opens GitHub.
+// Adding an account always starts on the connect page: the step's link may point at the suspended installations instead.
 func installPage(you api.You, add bool) (string, error) {
-	link := ""
-	if step := you.OptionalStep(cmdutil.GitAppStep); step != nil {
-		link = step.Link()
-	}
-	if link == "" {
-		dashboardURL, err := config.DashboardURL()
-		if err != nil {
-			return "", err
+	if step := you.OptionalStep(cmdutil.GitAppStep); step != nil && !add {
+		if link := step.Link(); link != "" {
+			return link, nil
 		}
-		link = dashboardURL + "/git/connect?" + url.Values{"provider": {providerGitHub}, "person": {you.PublicID}}.Encode()
 	}
-	if !add {
-		return link, nil
-	}
-	parsed, err := url.Parse(link)
+	dashboardURL, err := config.DashboardURL()
 	if err != nil {
-		return "", fmt.Errorf("read the install page URL: %w", err)
+		return "", err
 	}
-	query := parsed.Query()
-	query.Set("add", "1")
-	parsed.RawQuery = query.Encode()
-	return parsed.String(), nil
+	query := url.Values{"provider": {providerGitHub}, "person": {you.PublicID}}
+	if add {
+		query.Set("add", "1")
+	}
+	return dashboardURL + "/git/connect?" + query.Encode(), nil
 }
 
 func installInstruction(you api.You, add bool) string {

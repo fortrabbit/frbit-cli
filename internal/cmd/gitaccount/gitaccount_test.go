@@ -157,6 +157,18 @@ func TestConnectNamesTheUnsuspendStep(t *testing.T) {
 	}
 }
 
+func TestConnectAddStartsOnTheConnectPageWhenSuspended(t *testing.T) {
+	fastPolling(t, time.Minute)
+	var opened []string
+	_, _, err := run(t, []string{suspended, addedOrg}, &opened, "git", "connect", "--add")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || !strings.HasSuffix(opened[0], "/git/connect?add=1&person=pe-abc123&provider=github") {
+		t.Fatalf("opened = %v", opened)
+	}
+}
+
 func TestConnectFallsBackToTheDashboardInstallPage(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
