@@ -148,8 +148,7 @@ func runInstall(cmd *cobra.Command, factory *app.Factory, noBrowser, add bool) e
 	return writeInstalled(out, installed)
 }
 
-// installPage is the dashboard page of the install_git_app step, which checks the person in the browser before it opens GitHub.
-// Adding an account always starts on the install page: the step's link may point at the suspended installations instead.
+// installPage checks the person in the browser before GitHub; --add skips the step's link, which may point at suspended installations.
 func installPage(you api.You, add bool) (string, error) {
 	if step := you.OptionalStep(cmdutil.GitAppStep); step != nil && !add {
 		if link := step.Link(); link != "" {

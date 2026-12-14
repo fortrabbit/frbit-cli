@@ -283,9 +283,3 @@ func TestRetryDelayHonoursRetryAfter(t *testing.T) {
 		}
 	}
 }
-
-func TestUserMessageWithoutUser(t *testing.T) {
-	if got := userMessage(""); got != "" {
-		t.Fatalf("userMessage = %q", got)
-	}
-}

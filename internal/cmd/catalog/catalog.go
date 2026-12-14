@@ -137,7 +137,7 @@ func money(cents float64) string {
 }
 
 func newCmdGit(factory *app.Factory) *cobra.Command {
-	group := &cobra.Command{Use: "git", Short: "Install the GitHub App and list its installations, repositories and branches", Args: cobra.NoArgs}
+	group := &cobra.Command{Use: "git", Short: "Install the fortrabbit GitHub App and list its installations, repositories and branches", Args: cobra.NoArgs}
 
 	repositories := resource.NewCmdList(factory, resource.Spec{
 		Use: "repositories", Singular: "repository", Path: "/git-repositories",

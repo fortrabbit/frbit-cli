@@ -18,7 +18,7 @@ const GitAppInstruction = "Install the fortrabbit GitHub App to deploy from a re
 // GitInstallCommand completes the GitHub App step.
 const GitInstallCommand = "frbit git install"
 
-// GitHubProvider is the only Git provider so far.
+// GitHubProvider is the Git provider the CLI supports.
 const GitHubProvider = "github"
 
 // GitProvider reads the optional provider argument: empty without one, an error for anything but github.
