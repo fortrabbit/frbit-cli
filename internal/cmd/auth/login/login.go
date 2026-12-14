@@ -180,6 +180,9 @@ func runBrowser(options *Options) error {
 	if err := cmdutil.WriteNext(out, you.You.Next); err != nil {
 		return err
 	}
+	if err := cmdutil.WriteOpenStep(out, you.You, cmdutil.GitAppStep, cmdutil.GitAppInstruction, cmdutil.GitConnectCommand); err != nil {
+		return err
+	}
 	return cmdutil.WriteOpenStep(out, you.You, sshexec.SSHKeyStep, sshexec.SSHKeyInstruction, sshexec.AddCommand)
 }
 

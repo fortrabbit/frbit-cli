@@ -8,15 +8,17 @@ import (
 	"github.com/fortrabbit/frbit-cli/internal/iostreams"
 )
 
-// ConnectGitStep is the server's step for a person without a connected Git account.
-const ConnectGitStep = "connect_git"
+// GitAppStep is the server's optional step while no fortrabbit GitHub App installation is active.
+const GitAppStep = "install_git_app"
+
+// GitAppInstruction stands in when the server sends the step without an instruction.
+const GitAppInstruction = "Install the fortrabbit GitHub App to deploy from a repository"
+
+// GitConnectCommand completes the GitHub App step.
+const GitConnectCommand = "frbit git connect"
 
 // WriteNext prints the server's hint for the next setup step, if there is one.
 func WriteNext(writer io.Writer, next *api.Step) error {
-	if next != nil && next.Step == ConnectGitStep {
-		_, err := fmt.Fprint(writer, "Next: Connect GitHub to deploy from a repository.\n  frbit git connect\n")
-		return err
-	}
 	if next == nil || next.Instruction == "" {
 		return nil
 	}

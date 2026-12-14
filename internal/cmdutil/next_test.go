@@ -23,20 +23,19 @@ func TestWriteOpenStepFallsBackAndStripsControl(t *testing.T) {
 	}
 }
 
-func TestWriteNextNamesTheCommandForConnectGit(t *testing.T) {
-	url := "https://dash.example/you/settings"
-	cases := map[string]string{
-		ConnectGitStep:       "Next: Connect GitHub to deploy from a repository.\n  frbit git connect\n",
-		"add_payment_method": "Next: Do it\n  https://dash.example/you/settings\n",
-	}
-	for step, want := range cases {
-		var out bytes.Buffer
-		if err := WriteNext(&out, &api.Step{Step: step, Instruction: "Do it", URL: &url}); err != nil || out.String() != want {
-			t.Errorf("WriteNext(%s) = %q, %v; want %q", step, out.String(), err, want)
-		}
-	}
+func TestWriteNextPrintsTheInstructionAndURL(t *testing.T) {
+	url := "https://dash.example/pay"
 	var out bytes.Buffer
-	if err := WriteNext(&out, &api.Step{Step: ConnectGitStep}); err != nil || !strings.Contains(out.String(), "frbit git connect") {
-		t.Errorf("WriteNext without instruction = %q, %v", out.String(), err)
+	if err := WriteNext(&out, &api.Step{Step: "add_payment_method", Instruction: "Do it", URL: &url}); err != nil || out.String() != "Next: Do it\n  https://dash.example/pay\n" {
+		t.Errorf("WriteNext = %q, %v", out.String(), err)
+	}
+}
+
+func TestWriteOpenStepNamesGitConnectForTheGitAppStep(t *testing.T) {
+	url := "https://dash.example/git/connect?provider=github"
+	var out bytes.Buffer
+	you := api.You{Optional: []api.OptionalStep{{Step: GitAppStep, URL: &url}}}
+	if err := WriteOpenStep(&out, you, GitAppStep, GitAppInstruction, GitConnectCommand); err != nil || !strings.Contains(out.String(), "Optional: "+GitAppInstruction+"\n  frbit git connect\n") {
+		t.Errorf("WriteOpenStep = %q, %v", out.String(), err)
 	}
 }

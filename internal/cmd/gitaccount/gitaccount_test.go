@@ -19,9 +19,14 @@ import (
 )
 
 const (
-	notConnected = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":false,"gitUsername":null,"gitInstallationAccounts":[],"next":{"step":"connect_git","instruction":"Connect GitHub in the dashboard.","url":"https://dash.example/you/settings"},"optional":[]}`
-	connected    = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitUsername":"ada","gitInstallationAccounts":["ada","acme"],"next":{"step":"ready","instruction":"Nothing open.","url":null},"optional":[]}`
-	noInstalls   = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitUsername":"ada","gitInstallationAccounts":[],"optional":[]}`
+	stepURL      = "https://dash.example/git/connect?provider=github&person=pe-abc123"
+	installStep  = `{"step":"install_git_app","done":false,"instruction":"Install the fortrabbit GitHub App to deploy from a repository.","url":"` + stepURL + `"}`
+	notConnected = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":false,"gitAppInstalled":false,"gitUsername":null,"gitInstallationAccounts":[],"next":{"step":"ready","instruction":"Nothing open.","url":null},"optional":[` + installStep + `]}`
+	connected    = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitAppInstalled":true,"gitUsername":"ada","gitInstallationAccounts":["ada","acme"],"next":{"step":"ready","instruction":"Nothing open.","url":null},"optional":[]}`
+	addedOrg     = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitAppInstalled":true,"gitUsername":"ada","gitInstallationAccounts":["ada","acme","umbrella"],"optional":[]}`
+	noInstalls   = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitAppInstalled":false,"gitUsername":"ada","gitInstallationAccounts":[],"optional":[` + installStep + `]}`
+	suspended    = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":true,"gitAppInstalled":false,"gitUsername":"ada","gitInstallationAccounts":[],"optional":[{"step":"install_git_app","done":false,"instruction":"Unsuspend the fortrabbit GitHub App on GitHub to deploy from a repository.","url":"https://dash.example/you/git-apps"}]}`
+	noStep       = `{"publicId":"pe-abc123","email":"ada@example.com","gitAccountConnected":false,"gitAppInstalled":false,"gitInstallationAccounts":[],"optional":[]}`
 )
 
 func run(t *testing.T, responses []string, opened *[]string, args ...string) (string, int, error) {
@@ -82,17 +87,17 @@ func fastPolling(t *testing.T, timeout time.Duration) {
 func TestConnectOpensTheStepURLAndWaits(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, calls, err := run(t, []string{notConnected, notConnected, connected}, &opened, "git", "connect")
+	out, calls, err := run(t, []string{notConnected, noInstalls, connected}, &opened, "git", "connect")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(opened) != 1 || opened[0] != "https://dash.example/you/settings" {
+	if len(opened) != 1 || opened[0] != stepURL {
 		t.Fatalf("opened = %v", opened)
 	}
 	if calls != 3 {
 		t.Fatalf("calls = %d", calls)
 	}
-	for _, want := range []string{"https://dash.example/you/settings\n", "GitHub is connected as ada.\n", "installed on: ada, acme\n"} {
+	for _, want := range []string{"Install the fortrabbit GitHub App to deploy from a repository.\n", stepURL + "\n", "GitHub is connected as ada.\n", "installed on: ada, acme\n"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output %q lacks %q", out, want)
 		}
@@ -102,26 +107,65 @@ func TestConnectOpensTheStepURLAndWaits(t *testing.T) {
 func TestConnectNoBrowserPrintsTheURLOnly(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, _, err := run(t, []string{notConnected, connected}, &opened, "git", "connect", "GitHub", "--no-browser")
+	out, _, err := run(t, []string{noInstalls, connected}, &opened, "git", "connect", "GitHub", "--no-browser")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(opened) != 0 || !strings.Contains(out, "https://dash.example/you/settings") {
+	if len(opened) != 0 || !strings.Contains(out, stepURL) {
 		t.Fatalf("opened = %v, output = %q", opened, out)
 	}
 }
 
-func TestConnectWhenConnectedPrintsTheAccountWithoutBrowser(t *testing.T) {
+func TestConnectWhenInstalledPrintsTheAccountWithoutBrowser(t *testing.T) {
 	var opened []string
-	out, calls, err := run(t, []string{noInstalls}, &opened, "git", "connect")
+	out, calls, err := run(t, []string{connected}, &opened, "git", "connect")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(opened) != 0 || calls != 1 {
 		t.Fatalf("opened = %v, calls = %d", opened, calls)
 	}
-	if !strings.Contains(out, "GitHub is connected as ada.\n") || !strings.Contains(out, "not installed") || !strings.Contains(out, installURL) {
+	if !strings.Contains(out, "GitHub is connected as ada.\n") || !strings.Contains(out, "installed on: ada, acme\n") {
 		t.Fatalf("output = %q", out)
+	}
+}
+
+func TestConnectAddWaitsForAnotherInstallation(t *testing.T) {
+	fastPolling(t, time.Minute)
+	var opened []string
+	out, calls, err := run(t, []string{connected, connected, addedOrg}, &opened, "git", "connect", "--add")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || !strings.HasSuffix(opened[0], "/git/connect?add=1&person=pe-abc123&provider=github") || calls != 3 {
+		t.Fatalf("opened = %v, calls = %d", opened, calls)
+	}
+	if !strings.Contains(out, "installed on: ada, acme, umbrella\n") {
+		t.Fatalf("output = %q", out)
+	}
+}
+
+func TestConnectNamesTheUnsuspendStep(t *testing.T) {
+	fastPolling(t, time.Minute)
+	var opened []string
+	out, _, err := run(t, []string{suspended, connected}, &opened, "git", "connect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || opened[0] != "https://dash.example/you/git-apps" || !strings.Contains(out, "Unsuspend the fortrabbit GitHub App") {
+		t.Fatalf("opened = %v, output = %q", opened, out)
+	}
+}
+
+func TestConnectFallsBackToTheDashboardInstallPage(t *testing.T) {
+	fastPolling(t, time.Minute)
+	var opened []string
+	_, _, err := run(t, []string{noStep, connected}, &opened, "git", "connect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(opened) != 1 || !strings.HasSuffix(opened[0], "/git/connect?person=pe-abc123&provider=github") {
+		t.Fatalf("opened = %v", opened)
 	}
 }
 
@@ -129,7 +173,7 @@ func TestConnectTimesOut(t *testing.T) {
 	fastPolling(t, 20*time.Millisecond)
 	var opened []string
 	_, _, err := run(t, []string{notConnected}, &opened, "git", "connect", "--no-browser")
-	if err == nil || !strings.Contains(err.Error(), "run frbit git connect again") {
+	if err == nil || !strings.Contains(err.Error(), "owner's approval") || !strings.Contains(err.Error(), "run frbit git connect again") {
 		t.Fatalf("err = %v", err)
 	}
 }

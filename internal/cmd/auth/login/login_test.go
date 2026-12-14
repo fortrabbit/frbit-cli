@@ -94,7 +94,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 				_, _ = writer.Write([]byte(fake.you))
 				return
 			}
-			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"connect_git","instruction":"Connect GitHub to deploy from a repository.","url":"https:\/\/dash.example\/git?a=1&b=2"},"optional":[]}`))
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"add_payment_method","instruction":"Add a payment method.","url":"https:\/\/dash.example\/pay?a=1&b=2"},"optional":[{"step":"install_git_app","done":false,"instruction":"Install the fortrabbit GitHub App to deploy from a repository.","url":"https:\/\/dash.example\/git?a=1&b=2"}]}`))
 		case "/v1/apps":
 			fake.bearerTokens = append(fake.bearerTokens, request.Header.Get("Authorization"))
 			if fake.appsStatus != 0 {
@@ -189,7 +189,7 @@ func TestLoginSignsInThroughTheBrowserWithoutATerminal(t *testing.T) {
 	if configStore.config.Host != fake.URL {
 		t.Fatalf("saved host = %q", configStore.config.Host)
 	}
-	for _, expected := range []string{fake.URL + "/oauth2/authorize?", "ada@example.com", "Next: Connect GitHub to deploy from a repository.\n  frbit git connect\n"} {
+	for _, expected := range []string{fake.URL + "/oauth2/authorize?", "ada@example.com", "Optional: Install the fortrabbit GitHub App to deploy from a repository.\n  frbit git connect\n  https://dash.example/git?a=1&b=2\n"} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("output %q does not contain %q", output, expected)
 		}
@@ -241,7 +241,7 @@ func TestLoginJSONPrintsWaitingThenSignedIn(t *testing.T) {
 		Status string
 		Next   struct{ Step, Instruction string }
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &signedIn); err != nil || signedIn.Status != "signed_in" || signedIn.Next.Step != "connect_git" {
+	if err := json.Unmarshal([]byte(lines[1]), &signedIn); err != nil || signedIn.Status != "signed_in" || signedIn.Next.Step != "add_payment_method" {
 		t.Fatalf("second line = %q (%v)", lines[1], err)
 	}
 }
@@ -275,13 +275,13 @@ func TestLoginTokenStdinKeepsTheTokenPath(t *testing.T) {
 func TestLoginShowsAnOpenSSHKeyStep(t *testing.T) {
 	fake := newFakeAPI(t)
 	factory, _, _ := loginFactory(t, fake)
-	fake.you = `{"email":"ada@example.com","next":{"step":"connect_git","instruction":"Connect GitHub","url":"https://dash.example/git"},"optional":[{"step":"add_ssh_key","done":false,"instruction":"Add an SSH key","url":"https://dash.example/ssh"}]}`
+	fake.you = `{"email":"ada@example.com","next":null,"optional":[{"step":"install_git_app","done":false,"instruction":"Install the fortrabbit GitHub App to deploy from a repository.","url":"https://dash.example/git"},{"step":"add_ssh_key","done":false,"instruction":"Add an SSH key","url":"https://dash.example/ssh"}]}`
 
 	output, err := executeLogin(t, factory, fake.URL)
 	if err != nil {
 		t.Fatalf("login error = %v", err)
 	}
-	if !strings.Contains(output, "Next: Connect GitHub to deploy from a repository.\n  frbit git connect\nOptional: Add an SSH key\n  frbit ssh-keys add\n  https://dash.example/ssh\n") {
+	if !strings.Contains(output, "Optional: Install the fortrabbit GitHub App to deploy from a repository.\n  frbit git connect\n  https://dash.example/git\nOptional: Add an SSH key\n  frbit ssh-keys add\n  https://dash.example/ssh\n") {
 		t.Fatalf("output = %q", output)
 	}
 
@@ -456,7 +456,7 @@ func TestLoginJSONLinesAreNotEscaped(t *testing.T) {
 	if !strings.Contains(lines[0], "&") || strings.Contains(lines[0], `\u0026`) || strings.Contains(lines[0], `\/`) {
 		t.Fatalf("waiting line is escaped: %q", lines[0])
 	}
-	if !strings.Contains(lines[1], `"url":"https://dash.example/git?a=1&b=2"`) || strings.Contains(lines[1], `\/`) {
+	if !strings.Contains(lines[1], `"url":"https://dash.example/pay?a=1&b=2"`) || strings.Contains(lines[1], `\/`) {
 		t.Fatalf("signed_in line is escaped: %q", lines[1])
 	}
 }

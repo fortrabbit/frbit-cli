@@ -20,7 +20,7 @@ func (configStore) Save(config.Config) error     { return nil }
 
 func TestStatusJSONKeepsSlashesAndAmpersandsPlain(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"connect_git","instruction":"Connect GitHub.","url":"https:\/\/dash.example\/git?a=1&b=2"},"optional":[]}`))
+		_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"add_payment_method","instruction":"Add a payment method.","url":"https:\/\/dash.example\/git?a=1&b=2"},"optional":[]}`))
 	}))
 	t.Cleanup(server.Close)
 	t.Setenv("FRBIT_TOKEN", "frbit-at-test")
