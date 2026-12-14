@@ -35,7 +35,7 @@ func TestWriteOpenStepNamesGitConnectForTheGitAppStep(t *testing.T) {
 	url := "https://dash.example/git/connect?provider=github"
 	var out bytes.Buffer
 	you := api.You{Optional: []api.OptionalStep{{Step: GitAppStep, URL: &url}}}
-	if err := WriteOpenStep(&out, you, GitAppStep, GitAppInstruction, GitConnectCommand); err != nil || !strings.Contains(out.String(), "Optional: "+GitAppInstruction+"\n  frbit git connect\n") {
+	if err := WriteOpenStep(&out, you, GitAppStep, GitAppInstruction, GitInstallCommand); err != nil || !strings.Contains(out.String(), "Optional: "+GitAppInstruction+"\n  frbit git install\n") {
 		t.Errorf("WriteOpenStep = %q, %v", out.String(), err)
 	}
 }

@@ -754,7 +754,7 @@ func TestLegacyKeychainTokenStillAuthenticates(t *testing.T) {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	for _, expected := range []string{"Credential: API token", "Account: ada@example.com", "Optional: Install the fortrabbit GitHub App to deploy from a repository.\n  frbit git connect\n"} {
+	for _, expected := range []string{"Credential: API token", "Account: ada@example.com", "Optional: Install the fortrabbit GitHub App to deploy from a repository.\n  frbit git install\n"} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("output %q does not contain %q", output.String(), expected)
 		}

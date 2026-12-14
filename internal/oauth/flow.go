@@ -44,6 +44,8 @@ type Options struct {
 	OnURL func(authorizeURL string, confirmationCode string) error
 	// NameHint suggests the name for a new account, sent as name_hint.
 	NameHint string
+	// ProviderHint makes the sign-in page start that provider's authorize flow without a click, sent as provider_hint.
+	ProviderHint string
 }
 
 // ValidateNameHint checks the name suggestion the way FRAPI does: 1 to 100 characters, no control characters.
@@ -422,6 +424,9 @@ func (m serverMetadata) authorizeURL(redirectURI string, challenge string, confi
 	query.Set("confirmation_challenge", confirmation)
 	if options.NameHint != "" {
 		query.Set("name_hint", options.NameHint)
+	}
+	if options.ProviderHint != "" {
+		query.Set("provider_hint", options.ProviderHint)
 	}
 	endpoint.RawQuery = query.Encode()
 	return endpoint.String(), nil

@@ -29,6 +29,7 @@ type Options struct {
 	NoBrowser  bool
 	JSON       bool
 	Name       string
+	Provider   string
 	Timeout    time.Duration
 }
 
@@ -134,7 +135,7 @@ func runBrowser(options *Options) error {
 	}
 
 	out := command.OutOrStdout()
-	loginOptions := oauth.Options{NameHint: options.Name, Host: host, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient}
+	loginOptions := oauth.Options{NameHint: options.Name, ProviderHint: options.Provider, Host: host, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient}
 	if !options.NoBrowser {
 		loginOptions.OpenBrowser = options.Factory.OpenBrowser
 	}
@@ -180,7 +181,7 @@ func runBrowser(options *Options) error {
 	if err := cmdutil.WriteNext(out, you.You.Next); err != nil {
 		return err
 	}
-	if err := cmdutil.WriteOpenStep(out, you.You, cmdutil.GitAppStep, cmdutil.GitAppInstruction, cmdutil.GitConnectCommand); err != nil {
+	if err := cmdutil.WriteOpenStep(out, you.You, cmdutil.GitAppStep, cmdutil.GitAppInstruction, cmdutil.GitInstallCommand); err != nil {
 		return err
 	}
 	return cmdutil.WriteOpenStep(out, you.You, sshexec.SSHKeyStep, sshexec.SSHKeyInstruction, sshexec.AddCommand)

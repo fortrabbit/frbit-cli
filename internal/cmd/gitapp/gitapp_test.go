@@ -1,4 +1,4 @@
-package gitaccount
+package gitapp
 
 import (
 	"bytes"
@@ -70,7 +70,7 @@ func run(t *testing.T, responses []string, opened *[]string, args ...string) (st
 	root.SetOut(output)
 	root.SetErr(&bytes.Buffer{})
 	git := &cobra.Command{Use: "git"}
-	git.AddCommand(NewCmdConnect(factory), NewCmdAccounts(factory))
+	git.AddCommand(NewCmdInstall(factory), NewCmdInstallations(factory))
 	root.AddCommand(git)
 	root.SetArgs(append([]string{"--host", server.URL}, args...))
 	err := root.Execute()
@@ -79,15 +79,15 @@ func run(t *testing.T, responses []string, opened *[]string, args ...string) (st
 
 func fastPolling(t *testing.T, timeout time.Duration) {
 	t.Helper()
-	interval, limit := pollInterval, connectTimeout
-	pollInterval, connectTimeout = time.Millisecond, timeout
-	t.Cleanup(func() { pollInterval, connectTimeout = interval, limit })
+	interval, limit := pollInterval, installTimeout
+	pollInterval, installTimeout = time.Millisecond, timeout
+	t.Cleanup(func() { pollInterval, installTimeout = interval, limit })
 }
 
-func TestConnectOpensTheStepURLAndWaits(t *testing.T) {
+func TestInstallOpensTheStepURLAndWaits(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, calls, err := run(t, []string{notConnected, noInstalls, connected}, &opened, "git", "connect")
+	out, calls, err := run(t, []string{notConnected, noInstalls, connected}, &opened, "git", "install")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,17 +97,17 @@ func TestConnectOpensTheStepURLAndWaits(t *testing.T) {
 	if calls != 3 {
 		t.Fatalf("calls = %d", calls)
 	}
-	for _, want := range []string{"Install the fortrabbit GitHub App to deploy from a repository.\n", stepURL + "\n", "GitHub is connected as ada.\n", "installed on: ada, acme\n"} {
+	for _, want := range []string{"Install the fortrabbit GitHub App to deploy from a repository.\n", stepURL + "\n", "GitHub user: ada\n", "installed on: ada, acme\n"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output %q lacks %q", out, want)
 		}
 	}
 }
 
-func TestConnectNoBrowserPrintsTheURLOnly(t *testing.T) {
+func TestInstallNoBrowserPrintsTheURLOnly(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, _, err := run(t, []string{noInstalls, connected}, &opened, "git", "connect", "GitHub", "--no-browser")
+	out, _, err := run(t, []string{noInstalls, connected}, &opened, "git", "install", "GitHub", "--no-browser")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,24 +116,24 @@ func TestConnectNoBrowserPrintsTheURLOnly(t *testing.T) {
 	}
 }
 
-func TestConnectWhenInstalledPrintsTheAccountWithoutBrowser(t *testing.T) {
+func TestInstallWhenInstalledPrintsTheAccountWithoutBrowser(t *testing.T) {
 	var opened []string
-	out, calls, err := run(t, []string{connected}, &opened, "git", "connect")
+	out, calls, err := run(t, []string{connected}, &opened, "git", "install")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(opened) != 0 || calls != 1 {
 		t.Fatalf("opened = %v, calls = %d", opened, calls)
 	}
-	if !strings.Contains(out, "GitHub is connected as ada.\n") || !strings.Contains(out, "installed on: ada, acme\n") {
+	if !strings.Contains(out, "GitHub user: ada\n") || !strings.Contains(out, "installed on: ada, acme\n") {
 		t.Fatalf("output = %q", out)
 	}
 }
 
-func TestConnectAddWaitsForAnotherInstallation(t *testing.T) {
+func TestInstallAddWaitsForAnotherInstallation(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, calls, err := run(t, []string{connected, connected, addedOrg}, &opened, "git", "connect", "--add")
+	out, calls, err := run(t, []string{connected, connected, addedOrg}, &opened, "git", "install", "--add")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,10 +145,10 @@ func TestConnectAddWaitsForAnotherInstallation(t *testing.T) {
 	}
 }
 
-func TestConnectNamesTheUnsuspendStep(t *testing.T) {
+func TestInstallNamesTheUnsuspendStep(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, _, err := run(t, []string{suspended, connected}, &opened, "git", "connect")
+	out, _, err := run(t, []string{suspended, connected}, &opened, "git", "install")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,10 +157,10 @@ func TestConnectNamesTheUnsuspendStep(t *testing.T) {
 	}
 }
 
-func TestConnectAddStartsOnTheConnectPageWhenSuspended(t *testing.T) {
+func TestInstallAddStartsOnTheInstallPageWhenSuspended(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	_, _, err := run(t, []string{suspended, addedOrg}, &opened, "git", "connect", "--add")
+	_, _, err := run(t, []string{suspended, addedOrg}, &opened, "git", "install", "--add")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,10 +169,10 @@ func TestConnectAddStartsOnTheConnectPageWhenSuspended(t *testing.T) {
 	}
 }
 
-func TestConnectFallsBackToTheDashboardInstallPage(t *testing.T) {
+func TestInstallFallsBackToTheDashboardInstallPage(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	_, _, err := run(t, []string{noStep, connected}, &opened, "git", "connect")
+	_, _, err := run(t, []string{noStep, connected}, &opened, "git", "install")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,44 +181,44 @@ func TestConnectFallsBackToTheDashboardInstallPage(t *testing.T) {
 	}
 }
 
-func TestConnectTimesOut(t *testing.T) {
+func TestInstallTimesOut(t *testing.T) {
 	fastPolling(t, 20*time.Millisecond)
 	var opened []string
-	_, _, err := run(t, []string{notConnected}, &opened, "git", "connect", "--no-browser")
-	if err == nil || !strings.Contains(err.Error(), "owner's approval") || !strings.Contains(err.Error(), "run frbit git connect again") {
+	_, _, err := run(t, []string{notConnected}, &opened, "git", "install", "--no-browser")
+	if err == nil || !strings.Contains(err.Error(), "owner's approval") || !strings.Contains(err.Error(), "run frbit git install again") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-func TestConnectRefusesOtherProviders(t *testing.T) {
+func TestInstallRefusesOtherProviders(t *testing.T) {
 	var opened []string
-	_, calls, err := run(t, []string{connected}, &opened, "git", "connect", "gitlab")
+	_, calls, err := run(t, []string{connected}, &opened, "git", "install", "gitlab")
 	if err == nil || !strings.Contains(err.Error(), `unknown Git provider "gitlab"`) || calls != 0 {
 		t.Fatalf("err = %v, calls = %d", err, calls)
 	}
 }
 
-func TestAccountsTable(t *testing.T) {
+func TestInstallationsTable(t *testing.T) {
 	var opened []string
-	out, _, err := run(t, []string{connected}, &opened, "git", "accounts")
+	out, _, err := run(t, []string{connected}, &opened, "git", "installations")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"PROVIDER", "INSTALLED ON", "github", "ada, acme", "Total: 1 Git account\n"} {
+	for _, want := range []string{"PROVIDER", "INSTALLED ON", "GITHUB USER", "acme", "Total: 2 installations\n"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("output %q lacks %q", out, want)
 		}
 	}
 }
 
-func TestAccountsJSON(t *testing.T) {
+func TestInstallationsJSON(t *testing.T) {
 	var opened []string
 	for raw, want := range map[string]string{
-		connected:    `[{"provider":"github","user":"ada","installations":["ada","acme"]}]`,
-		noInstalls:   `[{"provider":"github","user":"ada","installations":[]}]`,
+		connected:    `[{"provider":"github","account":"ada","user":"ada"},{"provider":"github","account":"acme","user":"ada"}]`,
+		noInstalls:   `[]`,
 		notConnected: `[]`,
 	} {
-		out, _, err := run(t, []string{raw}, &opened, "git", "accounts", "--json")
+		out, _, err := run(t, []string{raw}, &opened, "git", "installations", "--json")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -229,36 +229,36 @@ func TestAccountsJSON(t *testing.T) {
 	}
 }
 
-func TestAccountsWithoutConnection(t *testing.T) {
+func TestInstallationsWithoutInstallation(t *testing.T) {
 	var opened []string
-	out, _, err := run(t, []string{notConnected}, &opened, "git", "accounts")
-	if err != nil || !strings.Contains(out, "frbit git connect") {
+	out, _, err := run(t, []string{notConnected}, &opened, "git", "installations")
+	if err != nil || !strings.Contains(out, "frbit git install\n") {
 		t.Fatalf("output = %q, err = %v", out, err)
 	}
 }
 
-func TestConnectKeepsWaitingThroughServerErrors(t *testing.T) {
+func TestInstallKeepsWaitingThroughServerErrors(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	out, calls, err := run(t, []string{notConnected, "status:502", connected}, &opened, "git", "connect", "--no-browser")
-	if err != nil || calls != 3 || !strings.Contains(out, "GitHub is connected as ada.") {
+	out, calls, err := run(t, []string{notConnected, "status:502", connected}, &opened, "git", "install", "--no-browser")
+	if err != nil || calls != 3 || !strings.Contains(out, "GitHub user: ada") {
 		t.Fatalf("output = %q, calls = %d, err = %v", out, calls, err)
 	}
 }
 
-func TestConnectStopsOnAClientError(t *testing.T) {
+func TestInstallStopsOnAClientError(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	_, calls, err := run(t, []string{notConnected, "status:403", connected}, &opened, "git", "connect", "--no-browser")
+	_, calls, err := run(t, []string{notConnected, "status:403", connected}, &opened, "git", "install", "--no-browser")
 	if err == nil || calls != 2 {
 		t.Fatalf("calls = %d, err = %v", calls, err)
 	}
 }
 
-func TestConnectStopsOnAnUnreadableAnswer(t *testing.T) {
+func TestInstallStopsOnAnUnreadableAnswer(t *testing.T) {
 	fastPolling(t, time.Minute)
 	var opened []string
-	_, calls, err := run(t, []string{notConnected, "garbage", connected}, &opened, "git", "connect", "--no-browser")
+	_, calls, err := run(t, []string{notConnected, "garbage", connected}, &opened, "git", "install", "--no-browser")
 	if err == nil || calls != 2 {
 		t.Fatalf("calls = %d, err = %v", calls, err)
 	}
@@ -284,8 +284,8 @@ func TestRetryDelayHonoursRetryAfter(t *testing.T) {
 	}
 }
 
-func TestConnectedMessageWithoutUser(t *testing.T) {
-	if got := connectedMessage(""); got != "GitHub is connected.\n" {
-		t.Fatalf("connectedMessage = %q", got)
+func TestUserMessageWithoutUser(t *testing.T) {
+	if got := userMessage(""); got != "" {
+		t.Fatalf("userMessage = %q", got)
 	}
 }

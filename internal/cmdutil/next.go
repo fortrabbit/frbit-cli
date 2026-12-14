@@ -14,8 +14,8 @@ const GitAppStep = "install_git_app"
 // GitAppInstruction stands in when the server sends the step without an instruction.
 const GitAppInstruction = "Install the fortrabbit GitHub App to deploy from a repository"
 
-// GitConnectCommand completes the GitHub App step.
-const GitConnectCommand = "frbit git connect"
+// GitInstallCommand completes the GitHub App step.
+const GitInstallCommand = "frbit git install"
 
 // WriteNext prints the server's hint for the next setup step, if there is one.
 func WriteNext(writer io.Writer, next *api.Step) error {
