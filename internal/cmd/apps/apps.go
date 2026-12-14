@@ -403,9 +403,12 @@ func repositoryRefused(err error) bool {
 	}
 	switch httpErr.Status {
 	case http.StatusUnprocessableEntity:
+		if httpErr.Problem != nil {
+			return slices.ContainsFunc(httpErr.Problem.Violations, func(violation api.Violation) bool { return violation.PropertyPath == "git" })
+		}
 		return strings.HasPrefix(httpErr.Message, "git: ")
 	case http.StatusConflict:
-		return strings.HasPrefix(httpErr.Message, "GitHub is not connected")
+		return strings.Contains(httpErr.Message, "GitHub is not connected")
 	}
 	return false
 }

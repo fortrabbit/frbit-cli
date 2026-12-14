@@ -57,12 +57,14 @@ func TestGitAppHint(t *testing.T) {
 
 func TestRepositoryRefusedOnlyForTheRepository(t *testing.T) {
 	cases := map[error]bool{
-		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: "git: Cannot access or handle this repository."}:                          true,
-		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: `git: No git installation found for "acme".`}:                             true,
-		&api.HTTPError{Status: http.StatusConflict, Message: "GitHub is not connected. Install the GitHub App: https://dash.example/git/connect"}: true,
-		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: `region: Unknown region "mars".`}:                                         false,
-		&api.HTTPError{Status: http.StatusNotFound, Message: "Team not found."}:                                                                   false,
-		&api.HTTPError{Status: http.StatusConflict, Message: "The name is taken."}:                                                                false,
+		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: "git: Cannot access or handle this repository."}: true,
+		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: "Unprocessable Content\n  git: Cannot access or handle this repository.", Problem: &api.Problem{Title: "Unprocessable Content", Violations: []api.Violation{{PropertyPath: "git", Message: "Cannot access or handle this repository."}}}}: true,
+		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: "Unprocessable Content\n  name: Taken.", Problem: &api.Problem{Title: "Unprocessable Content", Violations: []api.Violation{{PropertyPath: "name", Message: "Taken."}}}}:                                                                   false,
+		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: `git: No git installation found for "acme".`}:                                                                                                                                                                                             true,
+		&api.HTTPError{Status: http.StatusConflict, Message: "GitHub is not connected. Install the GitHub App: https://dash.example/git/connect"}:                                                                                                                                                                 true,
+		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: `region: Unknown region "mars".`}:                                                                                                                                                                                                         false,
+		&api.HTTPError{Status: http.StatusNotFound, Message: "Team not found."}:                                                                                                                                                                                                                                   false,
+		&api.HTTPError{Status: http.StatusConflict, Message: "The name is taken."}:                                                                                                                                                                                                                                false,
 		errors.New("network"): false,
 	}
 	for err, want := range cases {
