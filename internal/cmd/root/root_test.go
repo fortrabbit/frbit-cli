@@ -895,6 +895,10 @@ type dryRunCall struct {
 func billingServer(t *testing.T, pricing string, calls *[]dryRunCall) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet && request.URL.Path == "/v1/you" {
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","gitAppInstalled":true}`))
+			return
+		}
 		var body map[string]any
 		_ = json.NewDecoder(request.Body).Decode(&body)
 		dryRun, _ := body["dryRun"].(bool)
@@ -1002,6 +1006,10 @@ func TestDryRunSendsNoIdempotencyKey(t *testing.T) {
 // answerDryRun serves create dry runs with a trial price and passes everything else to next.
 func answerDryRun(next http.HandlerFunc) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet && request.URL.Path == "/v1/you" {
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","gitAppInstalled":true}`))
+			return
+		}
 		raw, _ := io.ReadAll(request.Body)
 		var body map[string]any
 		_ = json.Unmarshal(raw, &body)

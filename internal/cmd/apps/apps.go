@@ -2,7 +2,9 @@ package apps
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -96,12 +98,15 @@ func newCmdCreate(factory *app.Factory) *cobra.Command {
 			}
 			response, err := client.CreateResource(cmd.Context(), "/v1/apps", payload)
 			if err != nil {
-				return err
+				return withRepositoryHint(cmd, client, repository, err)
 			}
 			if err := resource.Write(cmd, response, printJSON); err != nil || printJSON {
 				return err
 			}
-			return cmdutil.WriteCloudDomain(cmd.Context(), client, cmd.OutOrStdout(), response.Resource, cmdutil.FirstEnvironment(response.Resource), cmdutil.FirstEnvironment(response.Resource))
+			if err := cmdutil.WriteCloudDomain(cmd.Context(), client, cmd.OutOrStdout(), response.Resource, cmdutil.FirstEnvironment(response.Resource), cmdutil.FirstEnvironment(response.Resource)); err != nil {
+				return err
+			}
+			return writeGitAppNudge(cmd, client, repository)
 		},
 	}
 	command.Flags().StringVarP(&file, "file", "f", "", "Read the complete request body from a JSON file ('-' for stdin)")
@@ -353,4 +358,34 @@ func partialFailure(settingsApplied bool, verb string, err error) error {
 		return err
 	}
 	return fmt.Errorf("app settings updated, but %s the repository failed: %w", verb, err)
+}
+
+// writeGitAppNudge offers deploys from GitHub after an app without a repository, as long as the fortrabbit GitHub App is not installed.
+func writeGitAppNudge(cmd *cobra.Command, client *api.Client, repository string) error {
+	if repository != "" {
+		return nil
+	}
+	you, err := client.You(cmd.Context())
+	if err != nil || you.You.GitAppInstalled {
+		return nil
+	}
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "\nDeploy on every git push to GitHub: install the fortrabbit GitHub App, then connect a repository.\n  %s\n", cmdutil.GitInstallCommand)
+	return err
+}
+
+// withRepositoryHint names the install when FRAPI can't see the repository (404) or GitHub isn't connected for the GitHub App (409).
+func withRepositoryHint(cmd *cobra.Command, client *api.Client, repository string, err error) error {
+	httpErr, ok := errors.AsType[*api.HTTPError](err)
+	if repository == "" || !ok || (httpErr.Status != http.StatusNotFound && httpErr.Status != http.StatusConflict) {
+		return err
+	}
+	return fmt.Errorf("%w\n%s", err, repositoryHint(cmd, client, repository))
+}
+
+func repositoryHint(cmd *cobra.Command, client *api.Client, repository string) string {
+	owner, _, _ := strings.Cut(repository, "/")
+	if you, err := client.You(cmd.Context()); err == nil && you.You.GitAppInstalled {
+		return fmt.Sprintf("The fortrabbit GitHub App can't see %s. Install it on %s, or grant it access to the repository:\n  %s --add", repository, owner, cmdutil.GitInstallCommand)
+	}
+	return fmt.Sprintf("Deploying from %s needs the fortrabbit GitHub App. Install it on %s:\n  %s", repository, owner, cmdutil.GitInstallCommand)
 }

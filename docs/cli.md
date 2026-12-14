@@ -234,6 +234,8 @@ Pass `--root-path public` to set the folder of the repository the web server ser
 
 Pass `--deploy` to start the initial deployment as part of creation. It requires Git configuration: `apps create` needs both `--repository` and `--branch`. Without `--deploy`, creating an app does not start a deployment.
 
+An app created without `--repository` while the fortrabbit GitHub App is not installed ends with the hint to run `frbit git install`. When `--repository` names a repository the fortrabbit GitHub App can't see, the error names `frbit git install`, or `frbit git install --add` to install it on the repository's owner.
+
 ### Billed creates
 
 `apps create` and `environments create` first run the same request as a dry run, print the monthly price and the payment method, and ask `Create and start billing? [y/N]`. The price and the question go to stderr. Trial apps without a payment method cost nothing and are created without a question. Without a terminal the command fails with `billed change needs --yes`; pass `--yes` only after the person has seen the price. The dry run applies to `--file` bodies too and sends no idempotency key.
