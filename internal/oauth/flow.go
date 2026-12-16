@@ -44,6 +44,8 @@ type Options struct {
 	OnURL func(authorizeURL string, confirmationCode string) error
 	// NameHint suggests the name for a new account, sent as name_hint.
 	NameHint string
+	// ProviderHint makes the sign-in page start that provider's authorize flow without a click, sent as provider_hint.
+	ProviderHint string
 }
 
 // ValidateNameHint checks the name suggestion the way FRAPI does: 1 to 100 characters, no control characters.
@@ -423,6 +425,9 @@ func (m serverMetadata) authorizeURL(redirectURI string, challenge string, confi
 	if options.NameHint != "" {
 		query.Set("name_hint", options.NameHint)
 	}
+	if options.ProviderHint != "" {
+		query.Set("provider_hint", options.ProviderHint)
+	}
 	endpoint.RawQuery = query.Encode()
 	return endpoint.String(), nil
 }
@@ -501,6 +506,18 @@ func isLoopback(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// DashboardURL is the dashboard the API host names in its sign-in server metadata.
+func DashboardURL(ctx context.Context, httpClient *http.Client, host string) (string, error) {
+	metadata, err := discover(ctx, tokenClient(httpClient), host)
+	if err != nil {
+		return "", err
+	}
+	if _, err := checkEndpoint(metadata.DashboardURL); err != nil {
+		return "", fmt.Errorf("sign-in server metadata dashboard_url: %w", err)
+	}
+	return strings.TrimRight(metadata.DashboardURL, "/"), nil
 }
 
 func connectedURL(dashboardURL string) (string, error) {

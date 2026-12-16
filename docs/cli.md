@@ -61,7 +61,7 @@ Sign in through the browser:
 frbit auth login
 ```
 
-The command prints the sign-in URL and a code first, opens the URL in your default browser, and waits up to 15 minutes. Type the code on the consent page: it shows that the sign-in in the browser belongs to this terminal. Without an account, the same page signs you up. It stores the credential in your operating system's credential store and saves the API host for subsequent commands. It then prints the next setup step and, while your account has no SSH key, the optional step to add one. The credential refreshes itself before it expires and is only sent to the API host it signed in to; for another host, run `frbit --host <origin> auth login`.
+The command prints the sign-in URL and a code first, opens the URL in your default browser, and waits up to 15 minutes. Type the code on the consent page: it shows that the sign-in in the browser belongs to this terminal. Without an account, the same page signs you up. It stores the credential in your operating system's credential store and saves the API host for subsequent commands. It then prints the next setup step and the optional ones: `frbit git install` while the fortrabbit GitHub App is not installed, and the step to add an SSH key while your account has none. The credential refreshes itself before it expires and is only sent to the API host it signed in to; for another host, run `frbit --host <origin> auth login`.
 
 | Option | Effect |
 |--|--|
@@ -72,6 +72,14 @@ The command prints the sign-in URL and a code first, opens the URL in your defau
 If the person denies the consent request, the browser tab shows "Not connected. Your agent knows; you can close this tab." and the command fails. With `--json` the last line is `{"status": "error", "code": "access_denied", "error": …}`. The consent request is used up, so ask the person before running `frbit auth login` again. Other stable codes: `timeout` and `frbit_token_set`.
 
 Coding agents run `frbit auth login --json` in the background, show the URL to the person, and continue with `next`.
+
+Sign up with GitHub in one go:
+
+```sh
+frbit auth signup github
+```
+
+The browser opens GitHub's "Authorize fortrabbit" screen right away. GitHub returns to the dashboard, which creates the account, or signs in an account that already logs in with that GitHub user. The rest works like `frbit auth login`, with the same options except `--token-stdin`: after the consent page, the browser shows that the CLI is logged in. Signing up with GitHub does not install the fortrabbit GitHub App; run `frbit git install` for that. Without a provider, `frbit auth signup` is the same as `frbit auth login`.
 
 Verify the active credential at any time. It shows the profile, host, credential kind, expiry, and the next setup step. With `--json` it prints one line with `"status": "signed_in"` and the same fields, `{"status": "signed_out"}` (exit 0) without a credential, or `{"status": "error", "error": …}` (exit 1):
 
@@ -225,6 +233,8 @@ The API gives the initial environment a cloud domain with a label derived from t
 Pass `--root-path public` to set the folder of the repository the web server serves; it defaults to the root path of the software template.
 
 Pass `--deploy` to start the initial deployment as part of creation. It requires Git configuration: `apps create` needs both `--repository` and `--branch`. Without `--deploy`, creating an app does not start a deployment.
+
+An app created without a repository while the fortrabbit GitHub App is not installed ends with the hint to run `frbit git install`. When the repository, from `--repository` or the `--file` body, is one the fortrabbit GitHub App can't access, the error says what is missing: `frbit git install` without an installation, `frbit git install --add` when the app is not installed on the repository's owner, or, when it is, granting the app access to the repository on GitHub with "Manage on GitHub" on the GitHub App tab of the dashboard (`/you/git-apps`).
 
 ### Billed creates
 
@@ -617,12 +627,18 @@ frbit node-versions list
 
 `plans list` accepts `--region` and `--currency` (`EUR` or `USD`) and filters client-side with `--component <slug>`. `component-presets list` accepts the same `--region` and `--currency` and filters with `--group <slug>`; `templates list` shows the preset group of each template. All catalog lists accept `--json`.
 
-## Git repositories
+## GitHub App and repositories
 
 ```sh
+frbit git install
+frbit git installations
 frbit git repositories
 frbit git branches acme/site
 ```
+
+`git install` opens the dashboard install page, which lets GitHub authorize repository access first when needed and then opens GitHub's install screen. It waits up to 15 minutes for the installation, then prints the GitHub user and the accounts and orgs the fortrabbit GitHub App is installed on. With the app installed, it prints them and opens nothing. `--add` installs the app on another GitHub account or org and waits for that installation. `--no-browser` prints the URL only. The provider argument is optional: `github` is the only one.
+
+`git installations` lists the GitHub accounts and orgs the fortrabbit GitHub App is installed on, with the GitHub user that has repository access. Suspended installations are left out. `--json` prints them as a list, empty without an installation.
 
 ## Backups
 
@@ -892,6 +908,7 @@ Behaviour that changed since v1.14.0 and can break a script:
 | Command | Description |
 | --- | --- |
 | `frbit auth login` | Sign in through the browser. Accepts `--no-browser`, `--json`, `--name`, and `--token-stdin` for a personal API token. |
+| `frbit auth signup [provider]` | Sign up through the browser; `github` opens GitHub's authorize screen right away. Accepts `--no-browser`, `--json`, `--name`. |
 | `frbit auth status` | Validate the credential selected by `--profile` or `FRBIT_TOKEN` and show its kind, expiry, and the next setup step. Accepts `--json`. |
 | `frbit auth logout` | Revoke a browser sign-in and remove the stored credential for the selected profile. |
 | `frbit apps list` | List apps. Accepts `--page`, `--limit`, `--all`, repeatable `--id`, and `--json`. |
@@ -932,7 +949,9 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit plans list` | List component plans with sizes and prices. Accepts `--region`, `--currency`, and `--component`. |
 | `frbit component-presets list` | List component presets per preset group with sizes and prices. Accepts `--region`, `--currency`, and `--group`. |
 | `frbit php-versions list` / `php-extensions list` / `php-settings list` / `node-versions list` | List the available PHP versions, PHP extensions, php.ini directives with accepted values, or Node.js versions. |
-| `frbit git repositories` | List repositories of the connected Git account. |
+| `frbit git install [provider]` | Install the fortrabbit GitHub App in the dashboard and wait for it. Accepts `--add`, `--no-browser`. |
+| `frbit git installations` | List the accounts and orgs the fortrabbit GitHub App is installed on. Accepts `--json`. |
+| `frbit git repositories` | List repositories the fortrabbit GitHub App can access. |
 | `frbit git branches <owner/repo>` | List the branches of a repository. |
 | `frbit link [environment]` | Show the environment of the checkout, or link it: confirm the connected repository, or write `.fortrabbit/environments.yml` at the git top level. Accepts `--label`, `--json` (without an environment). |
 | `frbit uninstall` | Remove the agent setup, the Claude Code plugin, the sign-in, the config and cache folders and the binary after confirmation. Accepts `--yes`. |

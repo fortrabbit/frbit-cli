@@ -3,10 +3,42 @@ package cmdutil
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/fortrabbit/frbit-cli/internal/api"
 	"github.com/fortrabbit/frbit-cli/internal/iostreams"
 )
+
+// GitAppStep is the server's optional step while no fortrabbit GitHub App installation is active.
+const GitAppStep = "install_git_app"
+
+// GitAppInstruction stands in when the server sends the step without an instruction.
+const GitAppInstruction = "Install the fortrabbit GitHub App to deploy from a repository"
+
+// GitInstallCommand completes the GitHub App step.
+const GitInstallCommand = "frbit git install"
+
+// GitHubProvider is the Git provider the CLI supports.
+const GitHubProvider = "github"
+
+// GitProvider reads the optional provider argument: empty without one, an error for anything but github.
+func GitProvider(args []string) (string, error) {
+	if len(args) == 0 {
+		return "", nil
+	}
+	if !strings.EqualFold(args[0], GitHubProvider) {
+		return "", fmt.Errorf("unknown Git provider %q; the only provider is %s", args[0], GitHubProvider)
+	}
+	return GitHubProvider, nil
+}
+
+// WriteNextSteps prints the server's next setup step and, while it is open, the GitHub App step.
+func WriteNextSteps(writer io.Writer, you api.You) error {
+	if err := WriteNext(writer, you.Next); err != nil {
+		return err
+	}
+	return WriteOpenStep(writer, you, GitAppStep, GitAppInstruction, GitInstallCommand)
+}
 
 // WriteNext prints the server's hint for the next setup step, if there is one.
 func WriteNext(writer io.Writer, next *api.Step) error {

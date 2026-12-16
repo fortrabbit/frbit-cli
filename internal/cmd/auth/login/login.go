@@ -29,6 +29,7 @@ type Options struct {
 	NoBrowser  bool
 	JSON       bool
 	Name       string
+	Provider   string
 	Timeout    time.Duration
 }
 
@@ -55,17 +56,24 @@ set when it is stable: access_denied (the person denied the consent request, whi
 then used up), timeout, or frbit_token_set.`
 
 func NewCmdLogin(factory *app.Factory, runF func(*Options) error) *cobra.Command {
+	command, options := newCmd(factory, runF)
+	command.Use = "login"
+	command.Short = "Sign in to fortrabbit in the browser"
+	command.Long = longHelp
+	command.Example = `  frbit auth login
+  frbit auth login --json
+  frbit auth login --name "Ada Lovelace"
+  printf '%s' "$TOKEN" | frbit auth login --token-stdin`
+	command.Args = cobra.NoArgs
+	command.Flags().BoolVar(&options.TokenStdin, "token-stdin", false, "Read a personal API token from standard input instead of signing in")
+	return command
+}
+
+// newCmd builds the browser sign-in that login and signup share.
+func newCmd(factory *app.Factory, runF func(*Options) error) (*cobra.Command, *Options) {
 	options := &Options{Factory: factory}
 	command := &cobra.Command{
 		Annotations: map[string]string{cmdutil.OwnJSONErrors: "true"},
-		Use:         "login",
-		Short:       "Sign in to fortrabbit in the browser",
-		Long:        longHelp,
-		Example: `  frbit auth login
-  frbit auth login --json
-  frbit auth login --name "Ada Lovelace"
-  printf '%s' "$TOKEN" | frbit auth login --token-stdin`,
-		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			options.Command = cmd
 			if runF != nil {
@@ -74,11 +82,10 @@ func NewCmdLogin(factory *app.Factory, runF func(*Options) error) *cobra.Command
 			return run(options)
 		},
 	}
-	command.Flags().BoolVar(&options.TokenStdin, "token-stdin", false, "Read a personal API token from standard input instead of signing in")
 	command.Flags().BoolVar(&options.NoBrowser, "no-browser", false, "Print the sign-in URL without opening a browser")
 	command.Flags().BoolVar(&options.JSON, "json", false, "Print the sign-in URL, the confirmation code and the result as JSON lines")
 	command.Flags().StringVar(&options.Name, "name", "", "Suggest a name for the new account")
-	return command
+	return command, options
 }
 
 func run(options *Options) error {
@@ -134,7 +141,7 @@ func runBrowser(options *Options) error {
 	}
 
 	out := command.OutOrStdout()
-	loginOptions := oauth.Options{NameHint: options.Name, Host: host, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient}
+	loginOptions := oauth.Options{NameHint: options.Name, ProviderHint: options.Provider, Host: host, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient}
 	if !options.NoBrowser {
 		loginOptions.OpenBrowser = options.Factory.OpenBrowser
 	}
@@ -177,7 +184,7 @@ func runBrowser(options *Options) error {
 	if _, err := fmt.Fprintf(out, "Signed in as %s. Profile %q is authenticated against %s.\n", you.You.Email, profile, host); err != nil {
 		return err
 	}
-	if err := cmdutil.WriteNext(out, you.You.Next); err != nil {
+	if err := cmdutil.WriteNextSteps(out, you.You); err != nil {
 		return err
 	}
 	return cmdutil.WriteOpenStep(out, you.You, sshexec.SSHKeyStep, sshexec.SSHKeyInstruction, sshexec.AddCommand)

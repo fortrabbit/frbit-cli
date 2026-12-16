@@ -117,7 +117,7 @@ func report(options *Options) error {
 			return err
 		}
 	}
-	return cmdutil.WriteNext(out, you.You.Next)
+	return cmdutil.WriteNextSteps(out, you.You)
 }
 
 func writeJSON(writer io.Writer, value any) error {

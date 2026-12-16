@@ -2,6 +2,7 @@ package cmdutil
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/fortrabbit/frbit-cli/internal/api"
@@ -19,5 +20,22 @@ func TestWriteOpenStepFallsBackAndStripsControl(t *testing.T) {
 		if err := WriteOpenStep(&out, you, "add_ssh_key", "Add an SSH key", "frbit ssh-keys add"); err != nil || out.String() != want {
 			t.Errorf("WriteOpenStep(%q) = %q, %v; want %q", instruction, out.String(), err, want)
 		}
+	}
+}
+
+func TestWriteNextPrintsTheInstructionAndURL(t *testing.T) {
+	url := "https://dash.example/pay"
+	var out bytes.Buffer
+	if err := WriteNext(&out, &api.Step{Step: "add_payment_method", Instruction: "Do it", URL: &url}); err != nil || out.String() != "Next: Do it\n  https://dash.example/pay\n" {
+		t.Errorf("WriteNext = %q, %v", out.String(), err)
+	}
+}
+
+func TestWriteOpenStepNamesGitInstallForTheGitAppStep(t *testing.T) {
+	url := "https://dash.example/git/connect?provider=github"
+	var out bytes.Buffer
+	you := api.You{Optional: []api.OptionalStep{{Step: GitAppStep, URL: &url}}}
+	if err := WriteOpenStep(&out, you, GitAppStep, GitAppInstruction, GitInstallCommand); err != nil || !strings.Contains(out.String(), "Optional: "+GitAppInstruction+"\n  frbit git install\n") {
+		t.Errorf("WriteOpenStep = %q, %v", out.String(), err)
 	}
 }
