@@ -77,6 +77,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 				"authorization_endpoint": fake.URL + "/oauth2/authorize",
 				"token_endpoint":         fake.URL + "/oauth2/token",
 				"scopes_supported":       []string{"mcp", "api"},
+				"dashboard_url":          "http://localhost:3001",
 			})
 		case "/oauth2/token":
 			_ = request.ParseForm()
@@ -160,7 +161,6 @@ func executeLoginWithStderr(t *testing.T, factory *app.Factory, host string, arg
 func loginFactory(t *testing.T, fake *fakeAPI) (*app.Factory, *memoryCredentialStore, *memoryConfigStore) {
 	t.Helper()
 	t.Setenv("FRBIT_TOKEN", "")
-	t.Setenv("FRBIT_DASHBOARD_URL", "http://localhost:3001")
 	store := &memoryCredentialStore{credentials: map[string]credentials.Credential{}}
 	configStore := &memoryConfigStore{}
 	return &app.Factory{

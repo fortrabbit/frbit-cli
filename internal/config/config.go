@@ -4,16 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-const (
-	DefaultHost         = "https://api.fortrabbit.com"
-	DefaultDashboardURL = "https://dash.fortrabbit.com"
-)
+const DefaultHost = "https://api.fortrabbit.com"
 
 type Config struct {
 	Host string `json:"host,omitempty"`
@@ -84,22 +80,4 @@ func ResolveHost(flagHost string, config Config) string {
 	}
 
 	return DefaultHost
-}
-
-// DashboardURL resolves the dashboard origin from FRBIT_DASHBOARD_URL or the production default.
-func DashboardURL() (string, error) {
-	dashboardURL := strings.TrimSpace(os.Getenv("FRBIT_DASHBOARD_URL"))
-	if dashboardURL == "" {
-		dashboardURL = DefaultDashboardURL
-	}
-
-	parsed, err := url.Parse(dashboardURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return "", fmt.Errorf("invalid dashboard URL %q; provide an absolute HTTP(S) origin", dashboardURL)
-	}
-	if parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", fmt.Errorf("invalid dashboard URL %q; provide an origin without a path, query, or fragment", dashboardURL)
-	}
-
-	return strings.TrimRight(dashboardURL, "/"), nil
 }
