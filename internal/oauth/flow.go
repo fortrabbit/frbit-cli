@@ -508,6 +508,18 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// DashboardURL is the dashboard the API host names in its sign-in server metadata.
+func DashboardURL(ctx context.Context, httpClient *http.Client, host string) (string, error) {
+	metadata, err := discover(ctx, tokenClient(httpClient), host)
+	if err != nil {
+		return "", err
+	}
+	if _, err := checkEndpoint(metadata.DashboardURL); err != nil {
+		return "", fmt.Errorf("sign-in server metadata dashboard_url: %w", err)
+	}
+	return strings.TrimRight(metadata.DashboardURL, "/"), nil
+}
+
 func connectedURL(dashboardURL string) (string, error) {
 	if _, err := checkEndpoint(dashboardURL); err != nil {
 		return "", fmt.Errorf("sign-in server metadata dashboard_url: %w", err)

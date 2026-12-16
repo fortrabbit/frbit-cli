@@ -13,7 +13,6 @@ import (
 	"github.com/fortrabbit/frbit-cli/internal/app"
 	"github.com/fortrabbit/frbit-cli/internal/cmd/resource"
 	"github.com/fortrabbit/frbit-cli/internal/cmdutil"
-	"github.com/fortrabbit/frbit-cli/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -94,7 +93,7 @@ func newCmdCreate(factory *app.Factory) *cobra.Command {
 				if gitRepository == "" || !repositoryRefused(err) {
 					return err
 				}
-				return fmt.Errorf("%w\n%s", err, gitAppHint(cmd, client, gitRepository))
+				return fmt.Errorf("%w\n%s", err, gitAppHint(cmd, client, gitRepository, dashboardOf(cmd, factory)))
 			}
 			if dryRun {
 				return withHint(cmdutil.DryRunBilled(cmd, client, "/v1/apps", payload, "app", printJSON))
@@ -119,7 +118,7 @@ func newCmdCreate(factory *app.Factory) *cobra.Command {
 			if gitRepository != "" {
 				return nil
 			}
-			hint := gitAppHint(cmd, client, "")
+			hint := gitAppHint(cmd, client, "", dashboardOf(cmd, factory))
 			if hint == "" {
 				return nil
 			}
@@ -413,8 +412,12 @@ func repositoryRefused(err error) bool {
 	return false
 }
 
+func dashboardOf(cmd *cobra.Command, factory *app.Factory) func() (string, error) {
+	return func() (string, error) { return cmdutil.DashboardURL(cmd, factory) }
+}
+
 // gitAppHint says what deploying from GitHub still needs, for repository or, without one, for any repository; empty when nothing.
-func gitAppHint(cmd *cobra.Command, client *api.Client, repository string) string {
+func gitAppHint(cmd *cobra.Command, client *api.Client, repository string, dashboard func() (string, error)) string {
 	response, err := client.You(cmd.Context())
 	if err != nil {
 		return ""
@@ -428,7 +431,7 @@ func gitAppHint(cmd *cobra.Command, client *api.Client, repository string) strin
 	}
 	owner, _, _ := strings.Cut(repository, "/")
 	if slices.ContainsFunc(you.GitInstallationAccounts, func(account string) bool { return strings.EqualFold(account, owner) }) {
-		dashboardURL, err := config.DashboardURL()
+		dashboardURL, err := dashboard()
 		if err != nil {
 			return ""
 		}

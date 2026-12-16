@@ -16,7 +16,6 @@ import (
 	"github.com/fortrabbit/frbit-cli/internal/app"
 	"github.com/fortrabbit/frbit-cli/internal/cmd/resource"
 	"github.com/fortrabbit/frbit-cli/internal/cmdutil"
-	"github.com/fortrabbit/frbit-cli/internal/config"
 	"github.com/fortrabbit/frbit-cli/internal/iostreams"
 	"github.com/spf13/cobra"
 )
@@ -122,7 +121,7 @@ func runInstall(cmd *cobra.Command, factory *app.Factory, noBrowser, add bool) e
 		return writeInstalled(out, you)
 	}
 
-	installURL, err := installPage(you, add)
+	installURL, err := installPage(you, add, func() (string, error) { return cmdutil.DashboardURL(cmd, factory) })
 	if err != nil {
 		return err
 	}
@@ -149,13 +148,13 @@ func runInstall(cmd *cobra.Command, factory *app.Factory, noBrowser, add bool) e
 }
 
 // installPage checks the person in the browser before GitHub; --add skips the step's link, which may point at suspended installations.
-func installPage(you api.You, add bool) (string, error) {
+func installPage(you api.You, add bool, dashboard func() (string, error)) (string, error) {
 	if step := you.OptionalStep(cmdutil.GitAppStep); step != nil && !add {
 		if link := step.Link(); link != "" {
 			return link, nil
 		}
 	}
-	dashboardURL, err := config.DashboardURL()
+	dashboardURL, err := dashboard()
 	if err != nil {
 		return "", err
 	}

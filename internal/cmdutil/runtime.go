@@ -25,6 +25,15 @@ func Host(cmd *cobra.Command, factory *app.Factory) (string, error) {
 	return factory.Host(host)
 }
 
+// DashboardURL is the dashboard of the API host the command talks to.
+func DashboardURL(cmd *cobra.Command, factory *app.Factory) (string, error) {
+	host, err := Host(cmd, factory)
+	if err != nil {
+		return "", err
+	}
+	return oauth.DashboardURL(cmd.Context(), factory.HTTPClient, host)
+}
+
 func Profile(cmd *cobra.Command) (string, error) {
 	profile, err := cmd.Flags().GetString("profile")
 	if err != nil {

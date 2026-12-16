@@ -35,7 +35,6 @@ const (
 )
 
 func TestGitAppHint(t *testing.T) {
-	t.Setenv("FRBIT_DASHBOARD_URL", "https://dash.example")
 	cases := []struct {
 		you, repository, want string
 	}{
@@ -48,7 +47,7 @@ func TestGitAppHint(t *testing.T) {
 	for _, tc := range cases {
 		cmd := &cobra.Command{}
 		cmd.SetContext(t.Context())
-		hint := gitAppHint(cmd, youClient(t, tc.you), tc.repository)
+		hint := gitAppHint(cmd, youClient(t, tc.you), tc.repository, func() (string, error) { return "https://dash.example", nil })
 		if (tc.want == "") != (hint == "") || !strings.Contains(hint, tc.want) {
 			t.Fatalf("you=%s repository=%q hint = %q", tc.you, tc.repository, hint)
 		}

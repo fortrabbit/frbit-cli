@@ -32,9 +32,20 @@ const (
 func run(t *testing.T, responses []string, opened *[]string, args ...string) (string, int, error) {
 	t.Helper()
 	t.Setenv("FRBIT_TOKEN", "test-token")
-	t.Setenv("FRBIT_DASHBOARD_URL", "")
 	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/.well-known/oauth-authorization-server" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"issuer":                 server.URL,
+				"authorization_endpoint": server.URL + "/oauth2/authorize",
+				"token_endpoint":         server.URL + "/oauth2/token",
+				"revocation_endpoint":    server.URL + "/oauth2/revoke",
+				"scopes_supported":       []string{"mcp", "api"},
+				"dashboard_url":          "https://dash.example",
+			})
+			return
+		}
 		if r.URL.Path != "/v1/you" {
 			t.Errorf("path = %s", r.URL.Path)
 		}
