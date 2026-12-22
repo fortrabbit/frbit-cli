@@ -42,7 +42,7 @@ func newCmdList(factory *app.Factory) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := resource.ListPaged(cmd, client, "/v1/environments/"+url.PathEscape(env)+"/jobs", limit, all)
+			response, err := resource.ListPaged(cmd, client, "/v1/environments/"+url.PathEscape(env)+"/jobs", nil, limit, all, false)
 			if err != nil {
 				return err
 			}
