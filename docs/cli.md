@@ -643,14 +643,17 @@ frbit git branches acme/site
 ## Backups
 
 ```sh
-frbit backups list en-a1b2c3
+frbit backups list
+frbit backups list en-a1b2c3 --trigger manual
 frbit backups create en-a1b2c3
 frbit backups get ba-a1b2c3
 frbit backups restore ba-a1b2c3 --confirm en-a1b2c3
 frbit backups download ba-a1b2c3 --type database --output ./backups/
 ```
 
-`create` requests a manual backup; it appears in `list` once completed. `list` and `get` take `--json`; `list` also takes `--limit` and `--all`.
+`list` shows the backups of every environment with the backups component, newest first, with their app and environment, 30 to a page; dates are days. Without an environment it lists all of them, in a linked checkout too, like `deployments list`. Name an environment to see only its backups, and narrow further with `--app <app-id>` and `--trigger manual|scheduled`. `list` and `get` take `--json`; `list` also takes `--limit` and `--all` to follow further pages.
+
+`create` requests a manual backup; it appears in `list` once completed.
 
 `restore` overwrites the live database and files of the environment with the backup and cannot be undone. It reads the backup first and shows its environment (name and ID) and creation date; a backup without an environment fails there. It asks you to type the environment ID, or takes `--confirm <environment-id>` without a terminal; a missing or wrong value (also the backup ID) fails before the restore request and names the environment ID to use. `--json` prints the API response of the restore request.
 
@@ -665,9 +668,10 @@ Every command that works on one environment takes it the same way: an ID (`en-a1
 - App names match exactly first, then ignoring case. A name that matches no environment, or more than one, for example two apps named `Shop`, fails and lists the candidates.
 - Names can change: scripts and agents should pass IDs. An app name with spaces needs quotes: `"Acme Shop/main"`.
 
-- Commands that only read (`environments get`, `logs`, `metrics`, `variables get`, the settings `get`/`list` subcommands, `jobs list`, `backups list`, `mysql get`, `db pull`) may omit it. They then use the environment of the checkout, in this order: `FORTRABBIT_ENVIRONMENT`, the file entry for the current branch, the environment deploying the current branch of the connected repository, the only entry in the file. When none applies, a terminal shows the environments of the account as `app/environment` to pick from, by number, name or ID, and offers to save the choice in `.fortrabbit/environments.yml` as `frbit link` does. Without a terminal they fail with `no environment for this checkout; pass the environment ID or run frbit link <env-id>`, followed by up to 20 environments and their IDs.
+- Commands that only read (`environments get`, `logs`, `metrics`, `variables get`, the settings `get`/`list` subcommands, `jobs list`, `mysql get`, `db pull`) may omit it. They then use the environment of the checkout, in this order: `FORTRABBIT_ENVIRONMENT`, the file entry for the current branch, the environment deploying the current branch of the connected repository, the only entry in the file. When none applies, a terminal shows the environments of the account as `app/environment` to pick from, by number, name or ID, and offers to save the choice in `.fortrabbit/environments.yml` as `frbit link` does. Without a terminal they fail with `no environment for this checkout; pass the environment ID or run frbit link <env-id>`, followed by up to 20 environments and their IDs.
 - Commands that change something (`environments update`, `restart`, `deploy`, `variables update`, the settings `update`/`create` subcommands, `components update`, `jobs create`, `backups create`, `mysql rotate-password`, `domains create`) need it named. Without one, or with an empty one, they fail with `name the environment: frbit <command> <env-id|label>`.
 - `deployments list -e` takes an ID, a label or a name; without `-e` it lists every deployment and never reads the checkout.
+- `backups list` takes its environment the same way as an argument; without one it lists every backup and never reads the checkout.
 - `db push` and `files pull|push` keep using the checkout, and pick on a terminal like the read commands, guarded by the `--confirm <en-id>` check. `files` takes the environment with `--environment`/`-e`, because its argument is the path. `db push`, `files push`, `files pull --delete` and a whole-folder `files pull` skip the offer to save, as they may still stop at the confirmation.
 - `--confirm` and the typed confirmation always compare with the resolved `en-` ID, never the label.
 
@@ -934,7 +938,7 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit deployments list` / `get <id>` / `logs <id>` | List deployments, get one, or retrieve its logs (`logs --follow` until the deployment ends). `list` accepts `--page`, `--limit`, `--all`, and `--environment`/`-e` (an ID, a label or `app/environment`; default: all deployments). |
 | `frbit domains list` / `get <id>` / `delete <id>` / `create <environment> <name>` / `dns <id>` | List, get, delete, create domains, or show their DNS record. `list` accepts `--page`, `--limit`, `--all`, and repeatable `--id`. |
 | `frbit jobs list [environment]` / `get <id>` / `create <environment>` / `update <id>` / `delete <id>` | Manage workers and cron jobs; `list` shows the jobs-plan limit, `delete` needs `--confirm <id>` without a terminal. |
-| `frbit backups list [environment]` / `get <backup>` / `create <environment>` | List, get, or request backups. `list` accepts `--limit`, `--all`, and `--json`. |
+| `frbit backups list [environment]` / `get <backup>` / `create <environment>` | List, get, or request backups. Without an environment, `list` shows every environment's backups. `list` accepts `--app`, `--trigger`, `--limit`, `--all`, and `--json`. |
 | `frbit backups download <backup>` | Download the files or the database of a backup through a signed link. Accepts `--type files\|database`, `--output` (file, folder, or `-` for stdout), `--force`. |
 | `frbit backups restore <backup>` | Restore a backup, overwriting the live data of its environment; needs `--confirm <environment-id>` without a terminal. Accepts `--json`. |
 | `frbit mysql get [environment]` / `rotate-password <environment>` | Show host, port, user and database (never the password), or generate a new password; `rotate-password` needs `--confirm <environment>` without a terminal. |

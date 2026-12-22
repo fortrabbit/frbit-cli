@@ -406,8 +406,9 @@ func AddPageFlags(command *cobra.Command, noun string, limit *int, all *bool) {
 	command.Flags().BoolVar(all, "all", false, "Return every page")
 }
 
-// ListPaged returns the first page of path, or with --all or --limit the resources of further pages too.
-func ListPaged(cmd *cobra.Command, client *api.Client, path string, limit int, all bool) (api.ResourcesResponse, error) {
+// ListPaged returns the first page of path with the query filters, or with --all or --limit the resources of further pages too.
+// With withTotal the first page alone carries the total of every page; --json then still prints the API response as is.
+func ListPaged(cmd *cobra.Command, client *api.Client, path string, filters map[string]string, limit int, all, withTotal bool) (api.ResourcesResponse, error) {
 	if all && cmd.Flags().Changed("limit") {
 		return api.ResourcesResponse{}, fmt.Errorf("--all cannot be combined with --limit")
 	}
@@ -415,9 +416,12 @@ func ListPaged(cmd *cobra.Command, client *api.Client, path string, limit int, a
 		return api.ResourcesResponse{}, fmt.Errorf("--limit must be at least 1")
 	}
 	if all || limit > 0 {
-		return client.ListAll(cmd.Context(), path, nil, limit)
+		return client.ListAll(cmd.Context(), path, api.ListQuery(0, nil, filters), limit)
 	}
-	return client.ListResources(cmd.Context(), path, 0, nil, nil)
+	if withTotal {
+		return client.ListResourcesWithTotal(cmd.Context(), path, 0, nil, filters)
+	}
+	return client.ListResources(cmd.Context(), path, 0, nil, filters)
 }
 
 func clientFor(command *cobra.Command, factory *app.Factory) (*api.Client, error) {
