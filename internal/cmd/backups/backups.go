@@ -34,11 +34,12 @@ var spec = resource.Spec{
 
 // date renders an ISO 8601 time as its day, like the dashboard list.
 func date(value any) string {
-	text, ok := value.(string)
-	if !ok || len(text) < len("2006-01-02") {
+	text, _ := value.(string)
+	parsed, err := time.Parse(time.RFC3339, text)
+	if err != nil {
 		return "-"
 	}
-	return text[:len("2006-01-02")]
+	return parsed.Format("2006-01-02")
 }
 
 func NewCmdBackups(factory *app.Factory) *cobra.Command {
@@ -60,7 +61,10 @@ func newCmdList(factory *app.Factory) *cobra.Command {
 			if cmd.Flags().Changed("app") && appID == "" {
 				return errors.New("--app must not be empty")
 			}
-			if trigger != "" && !slices.Contains(triggers, trigger) {
+			if len(args) == 1 && strings.TrimSpace(args[0]) == "" {
+				return errors.New("the environment must not be empty; leave it out to list every environment")
+			}
+			if cmd.Flags().Changed("trigger") && !slices.Contains(triggers, trigger) {
 				return fmt.Errorf("--trigger must be one of: %s", strings.Join(triggers, ", "))
 			}
 			client, err := cmdutil.APIClient(cmd, factory)

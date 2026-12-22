@@ -270,9 +270,39 @@ func TestBackupsListWithoutAnEnvironmentListsEveryEnvironment(t *testing.T) {
 	}
 }
 
-func TestBackupsListRefusesAnUnknownTrigger(t *testing.T) {
-	_, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) { t.Fatalf("unexpected request") }, "backups", "list", "--trigger", "hourly")
-	if err == nil || !strings.Contains(err.Error(), "--trigger must be one of: manual, scheduled") {
-		t.Fatalf("err = %v", err)
+func TestBackupsListRefusesEmptyOrUnknownValues(t *testing.T) {
+	refuse := func(w http.ResponseWriter, r *http.Request) { t.Fatalf("unexpected request") }
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--trigger", "hourly"}, "--trigger must be one of: manual, scheduled"},
+		{[]string{"--trigger", ""}, "--trigger must be one of: manual, scheduled"},
+		{[]string{"--app", ""}, "--app must not be empty"},
+		{[]string{""}, "the environment must not be empty"},
+	} {
+		_, err := runDomains(t, refuse, append([]string{"backups", "list"}, test.args...)...)
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Fatalf("%v: err = %v", test.args, err)
+		}
+	}
+}
+
+func TestBackupsListKeepsTheFiltersOnLaterPages(t *testing.T) {
+	var queries []string
+	_, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write([]byte(`[{"publicId":"ba-bbb222"}]`))
+			return
+		}
+		w.Header().Set("Link", `</v1/backups?app=ap-abc123&trigger=manual&page=2>; rel="next"`)
+		_, _ = w.Write([]byte(`[{"publicId":"ba-aaa111"}]`))
+	}, "backups", "list", "--app", "ap-abc123", "--trigger", "manual", "--all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 2 || queries[0] != "app=ap-abc123&trigger=manual" || queries[1] != "app=ap-abc123&page=2&trigger=manual" {
+		t.Fatalf("queries = %v", queries)
 	}
 }
