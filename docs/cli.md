@@ -904,6 +904,7 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `Warning`, `Deprecation` and `Sunset` headers were not shown | They print `warning: …` lines on stderr |
 | A path argument with `.` or `..` segments was sent as is | The CLI refuses it before any request |
 | `environments list` printed `ID NAME SOFTWARE UPDATED` | It prints `ID APP NAME UPDATED`; `--json` is unchanged |
+| `backups list` without an environment used the environment of the checkout, and printed `ID STATUS TRIGGER CREATED …` with full times | It lists the backups of every environment, 30 to a page; pass an environment for one. It prints `ID APP ENVIRONMENT TRIGGER CREATED …` with days only; `--json` items gain `app`, `appName` and `environmentName` |
 | A command with nothing linked failed with `no environment for this checkout; …` only | Without a terminal, the environments of the account follow on the next lines; on a terminal it asks |
 | `auth login --signup` opened the sign-up page | The flag is gone and fails as unknown: the sign-in page also creates accounts |
 
