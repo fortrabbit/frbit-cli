@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/fortrabbit/frbit-cli/internal/api"
+	"github.com/fortrabbit/frbit-cli/internal/iostreams"
 )
 
 type deploymentRequest struct {
@@ -29,6 +30,7 @@ func StartsDeployment(payload any) bool {
 
 // WriteFirstDeployment names the deployment a create started, or says that none started. The create response has no deployment ID, so it is looked up; a failed lookup points to the list, since the create itself succeeded.
 func WriteFirstDeployment(ctx context.Context, client *api.Client, out io.Writer, environmentID string) error {
+	out = iostreams.Stripper(out)
 	if environmentID == "" {
 		_, err := fmt.Fprint(out, "\nCheck the first deployment:\n  frbit deployments list\n")
 		return err

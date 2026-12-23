@@ -36,6 +36,7 @@ func TestWriteFirstDeployment(t *testing.T) {
 	}{
 		"started":       {200, `[{"publicId":"dp-abc123","status":"pending"}]`, "en-abc123", "\nDeployment: dp-abc123 (pending)\n  frbit deployments logs dp-abc123 --follow\n"},
 		"failed":        {200, `[{"publicId":"dp-abc123","status":"failed"}]`, "en-abc123", "\nDeployment: dp-abc123 (failed)\n  frbit deployments logs dp-abc123 --follow\n"},
+		"escape codes":  {200, `[{"publicId":"dp-abc123","status":"pen\u001bding"}]`, "en-abc123", "\nDeployment: dp-abc123 (pending)\n  frbit deployments logs dp-abc123 --follow\n"},
 		"none":          {200, `[]`, "en-abc123", "\nNo deployment started. Start one:\n  frbit environments deploy en-abc123\n"},
 		"lookup failed": {403, `{}`, "en-abc123", "\nCould not look up the first deployment. Check it:\n  frbit deployments list -e en-abc123\n"},
 		"no ID":         {200, `[]`, "", "\nCheck the first deployment:\n  frbit deployments list\n"},
