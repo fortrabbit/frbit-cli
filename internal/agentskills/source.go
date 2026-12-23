@@ -34,14 +34,8 @@ type archiveFile struct {
 }
 
 type payload struct {
-	version        string
-	skills         map[string]map[string]archiveFile
-	copilot        archiveFile
-	updateScript   archiveFile
-	removeScript   archiveFile
-	hasCopilot     bool
-	hasUpdate      bool
-	hasUninstaller bool
+	version string
+	skills  map[string]map[string]archiveFile
 }
 
 func DefaultSource() Source {
@@ -108,6 +102,7 @@ func (s *Service) fetchPayload(ctx context.Context, release Release) (payload, e
 	defer gzipReader.Close()
 
 	result := payload{skills: make(map[string]map[string]archiveFile)}
+	pluginSkills := make(map[string]map[string]archiveFile)
 	reader := tar.NewReader(gzipReader)
 	var expanded int64
 	for {
@@ -128,7 +123,8 @@ func (s *Service) fetchPayload(ctx context.Context, release Release) (payload, e
 		if !ok || !wantedArchivePath(name) {
 			continue
 		}
-		if header.Size < 0 || expanded+header.Size > maxExpandedSize {
+		// Compared without adding, so a huge declared size cannot overflow past the cap.
+		if header.Size < 0 || header.Size > maxExpandedSize-expanded {
 			return payload{}, fmt.Errorf("skills archive expands beyond %d bytes", maxExpandedSize)
 		}
 		contents, err := io.ReadAll(io.LimitReader(reader, header.Size+1))
@@ -144,22 +140,14 @@ func (s *Service) fetchPayload(ctx context.Context, release Release) (payload, e
 		switch {
 		case name == "VERSION":
 			result.version = strings.TrimSpace(string(contents))
-		case name == "update.sh":
-			result.updateScript, result.hasUpdate = file, true
-		case name == "uninstall.sh":
-			result.removeScript, result.hasUninstaller = file, true
-		case name == ".github/instructions/fortrabbit.instructions.md":
-			result.copilot, result.hasCopilot = file, true
-		case strings.HasPrefix(name, "skills/"):
-			parts := strings.SplitN(strings.TrimPrefix(name, "skills/"), "/", 2)
-			if len(parts) != 2 || !validSkillName(parts[0]) || parts[1] == "" {
-				continue
-			}
-			if result.skills[parts[0]] == nil {
-				result.skills[parts[0]] = make(map[string]archiveFile)
-			}
-			result.skills[parts[0]][parts[1]] = file
+		case strings.HasPrefix(name, pluginSkillsPrefix):
+			addSkillFile(pluginSkills, strings.TrimPrefix(name, pluginSkillsPrefix), file)
+		case strings.HasPrefix(name, rootSkillsPrefix):
+			addSkillFile(result.skills, strings.TrimPrefix(name, rootSkillsPrefix), file)
 		}
+	}
+	if len(pluginSkills) > 0 {
+		result.skills = pluginSkills
 	}
 
 	if limited.N <= 0 {
@@ -211,9 +199,25 @@ func stripArchiveRoot(name string) (string, bool) {
 	return clean, true
 }
 
+// Releases from 2.7.0 keep the skills in the plugin folder; earlier ones at the archive root.
+const (
+	pluginSkillsPrefix = "plugins/fortrabbit/skills/"
+	rootSkillsPrefix   = "skills/"
+)
+
 func wantedArchivePath(name string) bool {
-	return name == "VERSION" || name == "update.sh" || name == "uninstall.sh" ||
-		name == ".github/instructions/fortrabbit.instructions.md" || strings.HasPrefix(name, "skills/")
+	return name == "VERSION" || strings.HasPrefix(name, rootSkillsPrefix) || strings.HasPrefix(name, pluginSkillsPrefix)
+}
+
+func addSkillFile(skills map[string]map[string]archiveFile, path string, file archiveFile) {
+	parts := strings.SplitN(path, "/", 2)
+	if len(parts) != 2 || !validSkillName(parts[0]) || parts[1] == "" {
+		return
+	}
+	if skills[parts[0]] == nil {
+		skills[parts[0]] = make(map[string]archiveFile)
+	}
+	skills[parts[0]][parts[1]] = file
 }
 
 // validSkillName deliberately uses a platform-independent allowlist. Archive

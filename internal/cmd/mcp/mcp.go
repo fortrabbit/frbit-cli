@@ -47,6 +47,15 @@ func newCmdInstall(service *agentmcp.Service) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			agents, pluginSkipped := service.WithoutClaudePlugin(cmd.Context(), agents)
+			if pluginSkipped {
+				if _, err := fmt.Fprintln(cmd.OutOrStdout(), "Claude Code: skipped, the fortrabbit plugin already brings the MCP server."); err != nil {
+					return err
+				}
+				if len(agents) == 0 {
+					return nil
+				}
+			}
 			results, err := service.Install(cmd.Context(), agents)
 			if err != nil {
 				return err
@@ -121,13 +130,12 @@ func newCmdRemove(factory *app.Factory, service *agentmcp.Service) *cobra.Comman
 				}
 			}
 			if !yes {
-				confirmed, err := cmdutil.Confirm(factory.IOStreams.In, cmd.OutOrStdout(), "Continue? [y/N] ")
+				confirmed, err := cmdutil.ConfirmContext(cmd.Context(), factory.IOStreams.In, cmd.ErrOrStderr(), "Continue? [y/N] ")
 				if err != nil {
 					return err
 				}
 				if !confirmed {
-					_, err := fmt.Fprintln(cmd.OutOrStdout(), "Aborted.")
-					return err
+					return cmdutil.Aborted(cmd.ErrOrStderr())
 				}
 			}
 			results, err := service.Remove(cmd.Context(), installed)

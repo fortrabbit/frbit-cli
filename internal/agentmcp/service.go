@@ -8,15 +8,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/fortrabbit/frbit-cli/internal/agent"
 )
 
 const (
-	ServerName    = "fortrabbit"
-	ServerURL     = "https://mcp.fortrabbit.com/mcp"
-	CodexClientID = "https://api.fortrabbit.com/.well-known/oauth-client/codex"
+	ServerName = "fortrabbit"
+	ServerURL  = "https://mcp.fortrabbit.com/mcp"
+	// Codex before 0.148 needed this static client ID; entries that carry it keep working.
+	LegacyCodexClientID = "https://api.fortrabbit.com/.well-known/oauth-client/codex"
 )
 
 type Change string
@@ -112,6 +114,68 @@ func (s *Service) Preflight(agents []agent.Agent) error {
 	return nil
 }
 
+// ClaudePluginName is the Claude Code plugin from fortrabbit/agent-skills; it brings its own skill and MCP server.
+const ClaudePluginName = "fortrabbit"
+
+// WithoutClaudePlugin drops Claude Code from agents when the fortrabbit plugin is enabled there.
+func (s *Service) WithoutClaudePlugin(ctx context.Context, agents []agent.Agent) ([]agent.Agent, bool) {
+	if !slices.Contains(agents, agent.ClaudeCode) || !s.claudePluginEnabled(ctx) {
+		return agents, false
+	}
+	return slices.DeleteFunc(slices.Clone(agents), func(target agent.Agent) bool {
+		return target == agent.ClaudeCode
+	}), true
+}
+
+func (s *Service) claudePluginEnabled(ctx context.Context) bool {
+	_, enabled := s.claudePlugin(ctx)
+	return enabled
+}
+
+// ClaudePluginID returns the installed fortrabbit plugin as name@marketplace, enabled or not.
+func (s *Service) ClaudePluginID(ctx context.Context) string {
+	id, _ := s.claudePlugin(ctx)
+	return id
+}
+
+// A Claude Code without plugin support, or output that does not parse, counts as no plugin.
+func (s *Service) claudePlugin(ctx context.Context) (string, bool) {
+	output, err := s.runner.Run(ctx, "claude", "plugin", "list", "--json")
+	if err != nil {
+		return "", false
+	}
+	if start := strings.Index(output, "["); start > 0 {
+		output = output[start:]
+	}
+	var plugins []struct {
+		ID      string `json:"id"`
+		Enabled bool   `json:"enabled"`
+	}
+	if json.Unmarshal([]byte(output), &plugins) != nil {
+		return "", false
+	}
+	for _, plugin := range plugins {
+		name, _, _ := strings.Cut(plugin.ID, "@")
+		if name == ClaudePluginName {
+			return plugin.ID, plugin.Enabled
+		}
+	}
+	return "", false
+}
+
+// RemoveClaudePlugin uninstalls the plugin; only the fortrabbit marketplace goes with it.
+func (s *Service) RemoveClaudePlugin(ctx context.Context, pluginID string) error {
+	if output, err := s.runner.Run(ctx, "claude", "plugin", "uninstall", pluginID); err != nil {
+		return fmt.Errorf("uninstall the Claude Code plugin %s: %w: %s", pluginID, err, strings.TrimSpace(output))
+	}
+	if _, marketplace, _ := strings.Cut(pluginID, "@"); marketplace == ClaudePluginName {
+		if output, err := s.runner.Run(ctx, "claude", "plugin", "marketplace", "remove", marketplace); err != nil {
+			return fmt.Errorf("remove the Claude Code marketplace %s: %w: %s", marketplace, err, strings.TrimSpace(output))
+		}
+	}
+	return nil
+}
+
 func (s *Service) Inspect(ctx context.Context, agents []agent.Agent) ([]Registration, error) {
 	registrations := make([]Registration, 0, len(agents))
 	for _, target := range agents {
@@ -201,7 +265,7 @@ func (s *Service) inspectOne(ctx context.Context, target agent.Agent) (Registrat
 	registration.URL = extractURL(output)
 	registration.Current = registration.URL == ServerURL
 	if target == agent.Codex && registration.Current {
-		if clientID, present := extractJSONValue(output, "oauth_client_id", "oauthClientId"); present && clientID != CodexClientID {
+		if clientID, present := extractJSONValue(output, "oauth_client_id", "oauthClientId"); present && clientID != LegacyCodexClientID {
 			registration.Current = false
 		}
 	}
@@ -232,7 +296,7 @@ func (s *Service) addOne(ctx context.Context, target agent.Agent) error {
 	case agent.ClaudeCode:
 		output, err = s.runner.Run(ctx, "claude", "mcp", "add", "--transport", "http", "--scope", "user", ServerName, ServerURL)
 	case agent.Codex:
-		output, err = s.runner.Run(ctx, "codex", "mcp", "add", ServerName, "--url", ServerURL, "--oauth-client-id", CodexClientID)
+		output, err = s.runner.Run(ctx, "codex", "mcp", "add", ServerName, "--url", ServerURL)
 	}
 	if err != nil {
 		return fmt.Errorf("register fortrabbit MCP server with %s: %w: %s", target.Label(), err, strings.TrimSpace(output))
