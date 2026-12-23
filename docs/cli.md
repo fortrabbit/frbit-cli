@@ -587,6 +587,15 @@ No sync copies or deletes these, as a file, folder or symlink:
 - `.env` and `.env.*` in the project folder, on a sync without a path. With a path, the path itself is checked when it is read.
 - `HEAD` in the project folder, in any letter case, on a pull without a path.
 
+These are left out too, and are neither copied nor deleted, until `--include <name>` or the path itself names them:
+
+- At any depth and in any letter case, because they belong to one machine or run commands when a tool opens the project: `.husky`, `.vscode`, `.idea`, `.devcontainer`, `.claude`, `.cursor`, `.mcp.json`, `.envrc`, `mise.toml`, `.mise.toml` and `.DS_Store`. A `.DS_Store` does not keep `--delete` from removing its folder.
+- In the project folder, on a push only: `auth.json` and `.npmrc`, which can hold registry tokens, `public/hot`, which points a site to the local Vite server, and `bootstrap/cache/config.php`, the cached local Laravel config.
+
+`--include` can be repeated and takes only these names: `frbit files push --include auth.json`. `frbit files pull .vscode` works without it.
+
+A push warns on stderr about `*.sql`, `*.pem` and `*.key` files it includes, outside `vendor` and `node_modules`, and goes on.
+
 A pull runs rsync with `--safe-links`: symlinks that stay inside the transfer root are copied, those that point outside of it and all absolute ones are not. `--dry-run` lists them as `ignoring unsafe symlink`. The transfer root is the project folder without a path and the parent of the synced folder with one: `files pull public` copies `public/storage -> ../storage/app/public`, `files pull web/uploads` leaves out `web/uploads/shared -> ../../shared`. A pull refuses a path whose local parent folder is a symlink out of the current folder, or into `.git`, `.fortrabbit` or `.ddev`. A push copies symlinks as they are.
 
 `--exclude <pattern>` adds an rsync exclude pattern and can be repeated: `node_modules` or `uploads/cache` match the end of a path at any depth; a leading `/` anchors a pattern at the transfer root, which is the project folder without a path and the parent of the synced folder with one: `/vendor/` for a whole-folder sync, `/uploads/cache/` for `web/uploads`. Excluded files are neither copied nor deleted, also with `--delete`. Patterns are trimmed; a blank one is refused.
@@ -954,7 +963,7 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit mysql get [environment]` / `rotate-password <environment>` | Show host, port, user and database (never the password), or generate a new password; `rotate-password` needs `--confirm <environment>` without a terminal. |
 | `frbit db pull [environment]` | Dump the database of an environment to `<environment>.sql.gz` over SSH. Accepts `--output`, `--force`. |
 | `frbit db push <file> [environment]` | Replace the database of an environment with a local dump over SSH, after a backup dump on the environment. Accepts `--confirm`. |
-| `frbit files pull [path...]` / `push [path...]` | Sync files between `/data/www/` on an environment and the current folder with rsync over SSH. Accept `--environment`/`-e`, `--dry-run`, `--delete`, `--exclude` (repeatable), `--confirm` (push, pull without a path, pull with `--delete`). No sync touches `.frbit-*` or default dump and backup files; a whole-folder sync also leaves `.git/`, `.fortrabbit/`, `.ddev/`, `.env` and `.env.*` alone. |
+| `frbit files pull [path...]` / `push [path...]` | Sync files between `/data/www/` on an environment and the current folder with rsync over SSH. Accept `--environment`/`-e`, `--dry-run`, `--delete`, `--exclude` and `--include` (repeatable), `--confirm` (push, pull without a path, pull with `--delete`). No sync touches `.git`, `.fortrabbit`, `.ddev`, `.frbit-*` or default dump and backup files; a whole-folder sync also leaves `.env` and `.env.*` alone. Editor and agent settings are left out until `--include` names them. |
 | `frbit ssh-keys list` / `get <id>` / `add [file]` / `delete <id>` | Manage the personal SSH keys of your account. `list` accepts `--limit`, `--all`, and `--json`. Without a file, `add` takes `~/.ssh/id_ed25519.pub`, then `id_rsa.pub`; it needs a browser sign-in. `delete` needs `--confirm <id>` without a terminal. |
 | `frbit people list` / `get <id>` | List or get people. `list` accepts `--limit`, `--all`, and repeatable `--id`. |
 | `frbit teams list` / `get <id>` / `delete <id>` | List, get, or delete teams. `list` accepts `--limit` and `--all`. |
