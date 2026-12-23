@@ -267,6 +267,14 @@ func TestFilesPushWarnsOnConnectedRepo(t *testing.T) {
 	if !strings.Contains(stderr, "next deployment") || !strings.Contains(stderr, "main") {
 		t.Fatalf("stderr %q", stderr)
 	}
+
+	if err := os.MkdirAll(filepath.Join(dir, "content"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, err = execute(t, dir, invocation{runner: fake, env: env, tty: true, stdin: strings.NewReader("no\n"), args: []string{"files", "push", "content", "--environment", "en-abc123"}})
+	if !errors.Is(err, cmdutil.ErrAborted) || !strings.Contains(stderr, "overwritten") || strings.Contains(stderr, "deployment") {
+		t.Fatalf("with a path: %v, %q", err, stderr)
+	}
 }
 
 func TestFilesMissingRsync(t *testing.T) {

@@ -232,7 +232,7 @@ The API gives the initial environment a cloud domain with a label derived from t
 
 Pass `--root-path public` to set the folder of the repository the web server serves; it defaults to the root path of the software template.
 
-Pass `--deploy` to start the initial deployment as part of creation. It requires Git configuration: `apps create` needs both `--repository` and `--branch`. Without `--deploy`, creating an app does not start a deployment.
+Pass `--deploy` to start the initial deployment as part of creation. It requires Git configuration: `apps create` needs both `--repository` and `--branch`. Without `--deploy`, creating an app does not start a deployment. The output ends with the deployment ID, its status and the `frbit deployments logs` command, or says that no deployment started; `--json` prints the API response alone.
 
 An app created without a repository while the fortrabbit GitHub App is not installed ends with the hint to run `frbit git install`. When the repository, from `--repository` or the `--file` body, is one the fortrabbit GitHub App can't access, the error says what is missing: `frbit git install` without an installation, `frbit git install --add` when the app is not installed on the repository's owner, or, when it is, granting the app access to the repository on GitHub with "Manage on GitHub" on the GitHub App tab of the dashboard (`/you/git-apps`).
 
@@ -315,7 +315,7 @@ frbit environments create \
 
 Pass `--root-path public` to set the folder of the repository the web server serves.
 
-Pass `--deploy` to start the initial deployment as part of creation. It requires `--branch` so the environment has a Git source. Without `--deploy`, creating an environment does not start a deployment.
+Pass `--deploy` to start the initial deployment as part of creation. It requires `--branch` so the environment has a Git source. Without `--deploy`, creating an environment does not start a deployment. The output names the deployment as for `apps create`.
 
 The API gives the environment a cloud domain with a label derived from the app's cloud-domain label, or the app name when the app has none, plus the environment name, for example `acme-shop-staging`. It creates none when that label is invalid, reserved or taken. Pass `--no-cloud-domain` to create the environment without one, or set `cloudDomain` with `--file` to choose the label.
 
@@ -602,7 +602,7 @@ A pull runs rsync with `--safe-links`: symlinks that stay inside the transfer ro
 
 A sync without a path, and any sync with `--delete`, refuses to run from `/`, your home folder, or a subfolder of a git checkout; the error names the project root to run it from. The confirmation names the absolute local folder.
 
-`files push`, `files pull` without a path, and `files pull --delete` need the environment ID typed on a terminal, or `--confirm <id>` without one; a dry run needs neither. The check runs before rsync starts; with a label or the environment of the checkout, the environment may already have been read from the API to resolve it. When the environment deploys from a Git branch, the warning says that the next deployment overwrites code pushed this way.
+`files push`, `files pull` without a path, and `files pull --delete` need the environment ID typed on a terminal, or `--confirm <id>` without one; a dry run needs neither. The check runs before rsync starts; with a label or the environment of the checkout, the environment may already have been read from the API to resolve it. When the environment deploys from Git, use `files push` for the folders in its exclude patterns, such as uploads and CMS content; code goes through Git. A push without a path includes the code, so its warning says that the next deployment overwrites code changes.
 
 On a terminal rsync shows per-file progress (`--progress`). Missing `rsync` or `ssh` fails with how to install it. A failed SSH connection is explained as under [SSH](#ssh); any other rsync failure names rsync's exit code. Ctrl-C stops rsync and says the sync stopped partway.
 
