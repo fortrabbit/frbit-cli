@@ -9,12 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fortrabbit/frbit-cli/internal/api"
 	"github.com/fortrabbit/frbit-cli/internal/app"
 	"github.com/fortrabbit/frbit-cli/internal/cmdutil"
 	"github.com/fortrabbit/frbit-cli/internal/config"
 	"github.com/fortrabbit/frbit-cli/internal/credentials"
 	"github.com/fortrabbit/frbit-cli/internal/filelock"
 	"github.com/fortrabbit/frbit-cli/internal/oauth"
+	"github.com/fortrabbit/frbit-cli/internal/sshexec"
 	"github.com/spf13/cobra"
 )
 
@@ -26,8 +28,8 @@ type Options struct {
 	TokenStdin bool
 	NoBrowser  bool
 	JSON       bool
-	Signup     bool
 	Name       string
+	Provider   string
 	Timeout    time.Duration
 }
 
@@ -46,8 +48,7 @@ In CI or without a browser, pipe a personal API token to --token-stdin, or set
 FRBIT_TOKEN for each command instead of signing in. With FRBIT_TOKEN set, login
 refuses to start, since FRBIT_TOKEN overrides any stored credential.
 
-Use --signup when the person has no fortrabbit account yet: the browser opens the
-sign-up page instead of the login page. --name suggests the name for the new
+The sign-in page also creates accounts. --name suggests the name for a new
 account (1 to 100 characters); pass only a name the person gave you or their git user.name.
 
 With --json, a failure prints {"status": "error", "code": …, "error": …}. The code is
@@ -55,17 +56,24 @@ set when it is stable: access_denied (the person denied the consent request, whi
 then used up), timeout, or frbit_token_set.`
 
 func NewCmdLogin(factory *app.Factory, runF func(*Options) error) *cobra.Command {
+	command, options := newCmd(factory, runF)
+	command.Use = "login"
+	command.Short = "Sign in to fortrabbit in the browser"
+	command.Long = longHelp
+	command.Example = `  frbit auth login
+  frbit auth login --json
+  frbit auth login --name "Ada Lovelace"
+  printf '%s' "$TOKEN" | frbit auth login --token-stdin`
+	command.Args = cobra.NoArgs
+	command.Flags().BoolVar(&options.TokenStdin, "token-stdin", false, "Read a personal API token from standard input instead of signing in")
+	return command
+}
+
+// newCmd builds the browser sign-in that login and signup share.
+func newCmd(factory *app.Factory, runF func(*Options) error) (*cobra.Command, *Options) {
 	options := &Options{Factory: factory}
 	command := &cobra.Command{
 		Annotations: map[string]string{cmdutil.OwnJSONErrors: "true"},
-		Use:         "login",
-		Short:       "Sign in to fortrabbit in the browser",
-		Long:        longHelp,
-		Example: `  frbit auth login
-  frbit auth login --json
-  frbit auth login --signup --name "Ada Lovelace"
-  printf '%s' "$TOKEN" | frbit auth login --token-stdin`,
-		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			options.Command = cmd
 			if runF != nil {
@@ -74,12 +82,10 @@ func NewCmdLogin(factory *app.Factory, runF func(*Options) error) *cobra.Command
 			return run(options)
 		},
 	}
-	command.Flags().BoolVar(&options.TokenStdin, "token-stdin", false, "Read a personal API token from standard input instead of signing in")
 	command.Flags().BoolVar(&options.NoBrowser, "no-browser", false, "Print the sign-in URL without opening a browser")
 	command.Flags().BoolVar(&options.JSON, "json", false, "Print the sign-in URL, the confirmation code and the result as JSON lines")
-	command.Flags().BoolVar(&options.Signup, "signup", false, "Open the sign-up page, for people without an account")
 	command.Flags().StringVar(&options.Name, "name", "", "Suggest a name for the new account")
-	return command
+	return command, options
 }
 
 func run(options *Options) error {
@@ -133,13 +139,9 @@ func runBrowser(options *Options) error {
 	if err := cmdutil.WarnNonDefaultHost(command, host); err != nil {
 		return err
 	}
-	dashboardURL, err := config.DashboardURL()
-	if err != nil {
-		return err
-	}
 
 	out := command.OutOrStdout()
-	loginOptions := oauth.Options{Signup: options.Signup, NameHint: options.Name, Host: host, DashboardURL: dashboardURL, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient}
+	loginOptions := oauth.Options{NameHint: options.Name, ProviderHint: options.Provider, Host: host, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient}
 	if !options.NoBrowser {
 		loginOptions.OpenBrowser = options.Factory.OpenBrowser
 	}
@@ -182,7 +184,10 @@ func runBrowser(options *Options) error {
 	if _, err := fmt.Fprintf(out, "Signed in as %s. Profile %q is authenticated against %s.\n", you.You.Email, profile, host); err != nil {
 		return err
 	}
-	return cmdutil.WriteNext(out, you.You.Next)
+	if err := cmdutil.WriteNextSteps(out, you.You); err != nil {
+		return err
+	}
+	return cmdutil.WriteOpenStep(out, you.You, sshexec.SSHKeyStep, sshexec.SSHKeyInstruction, sshexec.AddCommand)
 }
 
 // storeCredential takes the refresh lock so a concurrent refresh cannot overwrite the new sign-in.
@@ -223,6 +228,9 @@ func runToken(options *Options) error {
 		return err
 	}
 	if err := client.CheckToken(options.Command.Context()); err != nil {
+		if signIn := (*api.SignInError)(nil); errors.As(err, &signIn) {
+			return fmt.Errorf("validate token: the API refused it as invalid, expired or revoked: %w", signIn.Err)
+		}
 		return fmt.Errorf("validate token: %w", err)
 	}
 	if err := options.Factory.CredentialStore.Set(profile, credentials.APIToken(token)); err != nil {

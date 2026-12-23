@@ -237,3 +237,72 @@ func TestBackupsDownloadHTTPSOnly(t *testing.T) {
 		t.Fatalf("http API: %v", err)
 	}
 }
+
+func TestBackupsListSendsTheFiltersAndShowsAppAndEnvironment(t *testing.T) {
+	var queries []string
+	output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/backups" {
+			t.Fatalf("unexpected %s", r.URL)
+		}
+		queries = append(queries, r.URL.RawQuery)
+		_, _ = w.Write([]byte(`{"hydra:totalItems":31,"hydra:member":[{"publicId":"ba-aaa111","appName":"shop","environmentName":"production","trigger":"manual","createdAt":"2026-12-21T03:00:00+00:00","filesSizeBytes":1288490188,"databaseSizeBytes":33554432,"availableUntil":"2026-12-28T03:00:00+00:00"}]}`))
+	}, "backups", "list", "en-abc123", "--app", "ap-abc123", "--trigger", "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 1 || queries[0] != "app=ap-abc123&environment=en-abc123&trigger=manual" {
+		t.Fatalf("queries = %v", queries)
+	}
+	for _, want := range []string{"APP", "ENVIRONMENT", "shop", "production", "2026-12-21", "2026-12-28", "Total: 31 backups"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("output lacks %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "03:00") {
+		t.Fatalf("output shows times:\n%s", output)
+	}
+}
+
+func TestBackupsListWithoutAnEnvironmentListsEveryEnvironment(t *testing.T) {
+	_, _, paths, err := runTarget(t, "en-abc123", "backups", "list")
+	if err != nil || len(paths) != 1 || paths[0] != "GET /v1/backups" {
+		t.Fatalf("err = %v, paths = %v", err, paths)
+	}
+}
+
+func TestBackupsListRefusesEmptyOrUnknownValues(t *testing.T) {
+	refuse := func(w http.ResponseWriter, r *http.Request) { t.Fatalf("unexpected request") }
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--trigger", "hourly"}, "--trigger must be one of: manual, scheduled"},
+		{[]string{"--trigger", ""}, "--trigger must be one of: manual, scheduled"},
+		{[]string{"--app", ""}, "--app must not be empty"},
+		{[]string{""}, "the environment must not be empty"},
+	} {
+		_, err := runDomains(t, refuse, append([]string{"backups", "list"}, test.args...)...)
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Fatalf("%v: err = %v", test.args, err)
+		}
+	}
+}
+
+func TestBackupsListKeepsTheFiltersOnLaterPages(t *testing.T) {
+	var queries []string
+	_, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write([]byte(`[{"publicId":"ba-bbb222"}]`))
+			return
+		}
+		w.Header().Set("Link", `</v1/backups?app=ap-abc123&trigger=manual&page=2>; rel="next"`)
+		_, _ = w.Write([]byte(`[{"publicId":"ba-aaa111"}]`))
+	}, "backups", "list", "--app", "ap-abc123", "--trigger", "manual", "--all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 2 || queries[0] != "app=ap-abc123&trigger=manual" || queries[1] != "app=ap-abc123&page=2&trigger=manual" {
+		t.Fatalf("queries = %v", queries)
+	}
+}

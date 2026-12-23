@@ -58,6 +58,9 @@ type fakeAPI struct {
 	authorize    url.Values
 	discoveries  int
 	bearerTokens []string
+	// you replaces the /v1/you body; appsStatus answers /v1/apps with that status.
+	you        string
+	appsStatus int
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -74,6 +77,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 				"authorization_endpoint": fake.URL + "/oauth2/authorize",
 				"token_endpoint":         fake.URL + "/oauth2/token",
 				"scopes_supported":       []string{"mcp", "api"},
+				"dashboard_url":          "http://localhost:3001",
 			})
 		case "/oauth2/token":
 			_ = request.ParseForm()
@@ -86,9 +90,17 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 			_, _ = writer.Write([]byte(`{"access_token":"frbit-mcp-at-1","token_type":"Bearer","expires_in":3600,"refresh_token":"frbit-mcp-rt-1"}`))
 		case "/v1/you":
 			fake.bearerTokens = append(fake.bearerTokens, request.Header.Get("Authorization"))
-			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"connect_git","instruction":"Connect GitHub to deploy from a repository.","url":"https:\/\/dash.example\/git?a=1&b=2"},"optional":[]}`))
+			if fake.you != "" {
+				_, _ = writer.Write([]byte(fake.you))
+				return
+			}
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"add_payment_method","instruction":"Add a payment method.","url":"https:\/\/dash.example\/pay?a=1&b=2"},"optional":[{"step":"install_git_app","done":false,"instruction":"Install the fortrabbit GitHub App to deploy from a repository.","url":"https:\/\/dash.example\/git?a=1&b=2"}]}`))
 		case "/v1/apps":
 			fake.bearerTokens = append(fake.bearerTokens, request.Header.Get("Authorization"))
+			if fake.appsStatus != 0 {
+				writer.WriteHeader(fake.appsStatus)
+				return
+			}
 			_, _ = writer.Write([]byte(`[]`))
 		default:
 			http.NotFound(writer, request)
@@ -149,7 +161,6 @@ func executeLoginWithStderr(t *testing.T, factory *app.Factory, host string, arg
 func loginFactory(t *testing.T, fake *fakeAPI) (*app.Factory, *memoryCredentialStore, *memoryConfigStore) {
 	t.Helper()
 	t.Setenv("FRBIT_TOKEN", "")
-	t.Setenv("FRBIT_DASHBOARD_URL", "http://localhost:3001")
 	store := &memoryCredentialStore{credentials: map[string]credentials.Credential{}}
 	configStore := &memoryConfigStore{}
 	return &app.Factory{
@@ -178,7 +189,7 @@ func TestLoginSignsInThroughTheBrowserWithoutATerminal(t *testing.T) {
 	if configStore.config.Host != fake.URL {
 		t.Fatalf("saved host = %q", configStore.config.Host)
 	}
-	for _, expected := range []string{fake.URL + "/oauth2/authorize?", "ada@example.com", "Connect GitHub to deploy from a repository.", "https://dash.example/git?a=1&b=2"} {
+	for _, expected := range []string{fake.URL + "/oauth2/authorize?", "ada@example.com", "Optional: Install the fortrabbit GitHub App to deploy from a repository.\n  frbit git install\n  https://dash.example/git?a=1&b=2\n"} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("output %q does not contain %q", output, expected)
 		}
@@ -230,7 +241,7 @@ func TestLoginJSONPrintsWaitingThenSignedIn(t *testing.T) {
 		Status string
 		Next   struct{ Step, Instruction string }
 	}
-	if err := json.Unmarshal([]byte(lines[1]), &signedIn); err != nil || signedIn.Status != "signed_in" || signedIn.Next.Step != "connect_git" {
+	if err := json.Unmarshal([]byte(lines[1]), &signedIn); err != nil || signedIn.Status != "signed_in" || signedIn.Next.Step != "add_payment_method" {
 		t.Fatalf("second line = %q (%v)", lines[1], err)
 	}
 }
@@ -258,6 +269,48 @@ func TestLoginTokenStdinKeepsTheTokenPath(t *testing.T) {
 	}
 	if !strings.Contains(output, "Authenticated profile") {
 		t.Fatalf("output = %q", output)
+	}
+}
+
+func TestLoginShowsAnOpenSSHKeyStep(t *testing.T) {
+	fake := newFakeAPI(t)
+	factory, _, _ := loginFactory(t, fake)
+	fake.you = `{"email":"ada@example.com","next":null,"optional":[{"step":"install_git_app","done":false,"instruction":"Install the fortrabbit GitHub App to deploy from a repository.","url":"https://dash.example/git"},{"step":"add_ssh_key","done":false,"instruction":"Add an SSH key","url":"https://dash.example/ssh"}]}`
+
+	output, err := executeLogin(t, factory, fake.URL)
+	if err != nil {
+		t.Fatalf("login error = %v", err)
+	}
+	if !strings.Contains(output, "Optional: Install the fortrabbit GitHub App to deploy from a repository.\n  frbit git install\n  https://dash.example/git\nOptional: Add an SSH key\n  frbit ssh-keys add\n  https://dash.example/ssh\n") {
+		t.Fatalf("output = %q", output)
+	}
+
+	for _, you := range []string{
+		`{"email":"ada@example.com","next":null,"optional":[{"step":"add_ssh_key","done":true,"instruction":"Add an SSH key","url":"https://dash.example/ssh"}]}`,
+		`{"email":"ada@example.com","next":{"step":"add_ssh_key","instruction":"Add an SSH key","url":"https://dash.example/ssh"},"optional":[{"step":"add_ssh_key","done":false,"instruction":"Add an SSH key","url":"https://dash.example/ssh"}]}`,
+	} {
+		fake.mu.Lock()
+		fake.you = you
+		fake.mu.Unlock()
+		output, err := executeLogin(t, factory, fake.URL)
+		if err != nil || strings.Contains(output, "Optional:") {
+			t.Fatalf("output = %q, %v", output, err)
+		}
+	}
+}
+
+func TestLoginTokenStdinNamesARefusedToken(t *testing.T) {
+	fake := newFakeAPI(t)
+	factory, store, _ := loginFactory(t, fake)
+	factory.IOStreams.In = strings.NewReader("frbit-at-revoked\n")
+	fake.appsStatus = http.StatusUnauthorized
+
+	_, err := executeLogin(t, factory, fake.URL, "--token-stdin")
+	if err == nil || !strings.HasPrefix(err.Error(), "validate token: the API refused it as invalid, expired or revoked: public API request failed with HTTP 401") {
+		t.Fatalf("login error = %v", err)
+	}
+	if _, ok := store.credentials["default"]; ok {
+		t.Fatal("a refused token was stored")
 	}
 }
 
@@ -403,12 +456,12 @@ func TestLoginJSONLinesAreNotEscaped(t *testing.T) {
 	if !strings.Contains(lines[0], "&") || strings.Contains(lines[0], `\u0026`) || strings.Contains(lines[0], `\/`) {
 		t.Fatalf("waiting line is escaped: %q", lines[0])
 	}
-	if !strings.Contains(lines[1], `"url":"https://dash.example/git?a=1&b=2"`) || strings.Contains(lines[1], `\/`) {
+	if !strings.Contains(lines[1], `"url":"https://dash.example/pay?a=1&b=2"`) || strings.Contains(lines[1], `\/`) {
 		t.Fatalf("signed_in line is escaped: %q", lines[1])
 	}
 }
 
-func TestLoginSignupAndNameReachTheAuthorizeURL(t *testing.T) {
+func TestLoginNameReachesTheAuthorizeURL(t *testing.T) {
 	cases := []struct {
 		extra     []string
 		noBrowser bool
@@ -416,7 +469,7 @@ func TestLoginSignupAndNameReachTheAuthorizeURL(t *testing.T) {
 	for _, tc := range cases {
 		fake := newFakeAPI(t)
 		factory, _, _ := loginFactory(t, fake)
-		args := append([]string{"--signup", "--name", "Ada Lovelace & Co"}, tc.extra...)
+		args := append([]string{"--name", "Ada Lovelace & Co"}, tc.extra...)
 		var err error
 		if tc.noBrowser {
 			writer := &urlWriter{onURL: fake.approve(t)}
@@ -438,13 +491,13 @@ func TestLoginSignupAndNameReachTheAuthorizeURL(t *testing.T) {
 		fake.mu.Lock()
 		query := fake.authorize
 		fake.mu.Unlock()
-		if query.Get("prompt") != "create" || query.Get("name_hint") != "Ada Lovelace & Co" {
+		if query.Has("prompt") || query.Get("name_hint") != "Ada Lovelace & Co" {
 			t.Fatalf("login %v authorize query = %v", args, query)
 		}
 	}
 }
 
-func TestLoginWithoutSignupSendsNeitherParameter(t *testing.T) {
+func TestLoginWithoutNameSendsNeitherParameter(t *testing.T) {
 	fake := newFakeAPI(t)
 	factory, _, _ := loginFactory(t, fake)
 	if _, err := executeLogin(t, factory, fake.URL); err != nil {
@@ -462,12 +515,54 @@ func TestLoginRejectsInvalidNameBeforeOpeningTheBrowser(t *testing.T) {
 		fake := newFakeAPI(t)
 		factory, _, _ := loginFactory(t, fake)
 		factory.OpenBrowser = func(string) error { t.Error("browser opened for an invalid name"); return nil }
-		output, err := executeLogin(t, factory, fake.URL, "--signup", "--name", name, "--json")
+		output, err := executeLogin(t, factory, fake.URL, "--name", name, "--json")
 		if err == nil || !strings.Contains(err.Error(), "--name") {
 			t.Fatalf("name %q: error = %v", name, err)
 		}
 		if fake.discoveries != 0 || !strings.Contains(output, `"status":"error"`) {
 			t.Fatalf("name %q: discoveries = %d, output = %q", name, fake.discoveries, output)
 		}
+	}
+}
+
+func executeSignup(t *testing.T, factory *app.Factory, host string, args ...string) error {
+	t.Helper()
+	root := &cobra.Command{Use: "frbit", SilenceUsage: true, SilenceErrors: true}
+	root.PersistentFlags().String("host", "", "")
+	root.PersistentFlags().String("profile", app.DefaultProfile, "")
+	root.AddCommand(NewCmdSignup(factory, nil))
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	root.SetArgs(append([]string{"--host", host, "signup"}, args...))
+	return root.Execute()
+}
+
+func TestSignupGitHubSendsTheProviderHint(t *testing.T) {
+	for args, hint := range map[string]string{"GitHub": "github", "": ""} {
+		fake := newFakeAPI(t)
+		factory, credentialsStore, _ := loginFactory(t, fake)
+		var signupArgs []string
+		if args != "" {
+			signupArgs = []string{args}
+		}
+		if err := executeSignup(t, factory, fake.URL, signupArgs...); err != nil {
+			t.Fatalf("signup %q error = %v", args, err)
+		}
+		fake.mu.Lock()
+		query := fake.authorize
+		fake.mu.Unlock()
+		if query.Get("provider_hint") != hint || query.Has("provider_hint") != (hint != "") {
+			t.Fatalf("signup %q authorize query = %v", args, query)
+		}
+		if len(credentialsStore.credentials) == 0 {
+			t.Fatalf("signup %q stored no credential", args)
+		}
+	}
+}
+
+func TestSignupRefusesOtherProviders(t *testing.T) {
+	err := executeSignup(t, &app.Factory{}, "https://api.example", "gitlab")
+	if err == nil || !strings.Contains(err.Error(), `unknown Git provider "gitlab"`) {
+		t.Fatalf("err = %v", err)
 	}
 }

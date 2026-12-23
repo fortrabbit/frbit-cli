@@ -61,18 +61,25 @@ Sign in through the browser:
 frbit auth login
 ```
 
-The command prints the sign-in URL and a code first, opens the URL in your default browser, and waits up to 15 minutes. Type the code on the consent page: it shows that the sign-in in the browser belongs to this terminal. Without an account, the same page signs you up. It stores the credential in your operating system's credential store and saves the API host for subsequent commands. The credential refreshes itself before it expires and is only sent to the API host it signed in to; for another host, run `frbit --host <origin> auth login`.
+The command prints the sign-in URL and a code first, opens the URL in your default browser, and waits up to 15 minutes. Type the code on the consent page: it shows that the sign-in in the browser belongs to this terminal. Without an account, the same page signs you up. It stores the credential in your operating system's credential store and saves the API host for subsequent commands. It then prints the next setup step and the optional ones: `frbit git install` while the fortrabbit GitHub App is not installed, and the step to add an SSH key while your account has none. The credential refreshes itself before it expires and is only sent to the API host it signed in to; for another host, run `frbit --host <origin> auth login`.
 
 | Option | Effect |
 |--|--|
 | `--no-browser` | Print the URL without opening a browser |
 | `--json` | Print `{"url": …, "confirmation_code": …, "status": "waiting"}` at once, then `{"status": "signed_in", "next": …}` |
-| `--signup` | Open the sign-up page instead of the login page, for people without an account |
-| `--name "<name>"` | Suggest a name for the new account, 1 to 100 characters |
+| `--name "<name>"` | Suggest a name for a new account, 1 to 100 characters |
 
 If the person denies the consent request, the browser tab shows "Not connected. Your agent knows; you can close this tab." and the command fails. With `--json` the last line is `{"status": "error", "code": "access_denied", "error": …}`. The consent request is used up, so ask the person before running `frbit auth login` again. Other stable codes: `timeout` and `frbit_token_set`.
 
-Coding agents run `frbit auth login --json` in the background, show the URL to the person, and continue with `next`. For a person without an account they add `--signup`.
+Coding agents run `frbit auth login --json` in the background, show the URL to the person, and continue with `next`.
+
+Sign up with GitHub in one go:
+
+```sh
+frbit auth signup github
+```
+
+The browser opens GitHub's "Authorize fortrabbit" screen right away. GitHub returns to the dashboard, which creates the account, or signs in an account that already logs in with that GitHub user. The rest works like `frbit auth login`, with the same options except `--token-stdin`: after the consent page, the browser shows that the CLI is logged in. Signing up with GitHub does not install the fortrabbit GitHub App; run `frbit git install` for that. Without a provider, `frbit auth signup` is the same as `frbit auth login`.
 
 Verify the active credential at any time. It shows the profile, host, credential kind, expiry, and the next setup step. With `--json` it prints one line with `"status": "signed_in"` and the same fields, `{"status": "signed_out"}` (exit 0) without a credential, or `{"status": "error", "error": …}` (exit 1):
 
@@ -227,6 +234,8 @@ Pass `--root-path public` to set the folder of the repository the web server ser
 
 Pass `--deploy` to start the initial deployment as part of creation. It requires Git configuration: `apps create` needs both `--repository` and `--branch`. Without `--deploy`, creating an app does not start a deployment.
 
+An app created without a repository while the fortrabbit GitHub App is not installed ends with the hint to run `frbit git install`. When the repository, from `--repository` or the `--file` body, is one the fortrabbit GitHub App can't access, the error says what is missing: `frbit git install` without an installation, `frbit git install --add` when the app is not installed on the repository's owner, or, when it is, granting the app access to the repository on GitHub with "Manage on GitHub" on the GitHub App tab of the dashboard (`/you/git-apps`).
+
 ### Billed creates
 
 `apps create` and `environments create` first run the same request as a dry run, print the monthly price and the payment method, and ask `Create and start billing? [y/N]`. The price and the question go to stderr. Trial apps without a payment method cost nothing and are created without a question. Without a terminal the command fails with `billed change needs --yes`; pass `--yes` only after the person has seen the price. The dry run applies to `--file` bodies too and sends no idempotency key.
@@ -380,6 +389,7 @@ frbit environments firewall-rules create en-a1b2c3 --description "Metrics export
 frbit environments firewall-rules delete fr-a1b2c3 --confirm fr-a1b2c3
 
 frbit environments components get en-a1b2c3
+frbit environments components update en-a1b2c3 --component php=md --dry-run
 frbit environments components update en-a1b2c3 --component php=md --component database=off --yes
 ```
 
@@ -387,7 +397,7 @@ frbit environments components update en-a1b2c3 --component php=md --component da
 - The basic auth password is read as one line from stdin and is never a flag or part of any output. Pipe it in; a password typed on a terminal is echoed. Omit `--password-stdin` to keep the current password.
 - `--port N` opens one port, `--port N-M` a range of at most 1000 ports, within 1-65535.
 - `firewall-rules delete` needs the exact rule ID: typed on a terminal, or `--confirm <id>` without one.
-- `components update` looks up each size in the catalog first (an unknown size is an error before any request; a changed component whose old or new price is unknown fails with `price for <component> <size> unknown; check frbit plans list or change it in the dashboard`, before the question and also with `--yes`, so nothing is booked at an unseen price), prints `slug: old (price) -> new (price)` per changed component and the signed `Monthly change` to stderr (priced in the region of the environment's app; `--region` overrides, and the command fails before any change if the region can't be resolved), skips components already at the requested size (nothing changes: `No component plan changes.`), and asks `Change component plans? [y/N]`, also for a downsize. Without a terminal it fails with `billed change needs --yes`. The change is applied asynchronously (202).
+- `components update` sends the change as a dry run first: the API checks it like the real change (an unknown size or a refused change is an error before anything changes) and returns the monthly price after the change and the payment method, printed to stderr. A billed change asks `Change and bill the new price? [y/N]`, also for a downsize; a trial app or a free environment does not ask. Without a terminal it fails with `billed change needs --yes`. `--dry-run` prints the price and changes nothing (with `--json`, the API response). The change is applied asynchronously (202).
 
 ### Metrics
 
@@ -484,7 +494,7 @@ It runs the local `ssh` with your own SSH key; `mysqldump --single-transaction -
 
 The default output is `<environment>.sql.gz` in the current folder; `--output` is a file or a folder. The file has mode 0600 and appears only once the dump is complete. An existing file is not overwritten unless you pass `--force`. `--output -` is refused: `db pull` writes a file.
 
-A rejected SSH key or a failed connection (ssh exit 255) points to <https://dash.fortrabbit.com/new/ssh-key>. A missing `ssh` client fails before any request.
+A failed SSH connection is explained as under [SSH](#ssh). A missing `ssh` client fails before any request.
 
 The host key of fortrabbit's production SSH endpoints (`ssh.<region>.frbit.app`) ships with frbit: `ssh-ed25519`, fingerprint `SHA256:UB3p/YgtQSuK3WESB/0ra5dTDWkggrCOz0WkWe4Tvvg`. frbit writes it to `known_hosts` in its config folder (mode 0600, rewritten when it differs) and checks these hosts against that file alone, with `StrictHostKeyChecking=yes`. The first connection from an agent or CI needs no prompt and no entry in `~/.ssh/known_hosts`. Entries for these hosts in your own `known_hosts` files are not used, because ssh accepts a key found in any listed file. If the server shows another key, the command stops: do not accept the key by hand; update frbit, and contact fortrabbit support if it persists.
 
@@ -509,7 +519,7 @@ Each step is its own SSH call with your own SSH key:
 4. Import: `gunzip -c | mysql "$FORTRABBIT_DB_NAME"`.
 5. Removal of the upload.
 
-A failure or Ctrl-C after the backup says whether the database changed and prints the backup path and the command to restore it, `ssh <target> 'set -o pipefail; gunzip -c /data/home/frbit-backup-<UTC time>.sql.gz | mysql "$FORTRABBIT_DB_NAME"'`. Ctrl-C during the import leaves the database partly imported. The backup stays on the environment; remove it once you no longer need it. A rejected SSH key (ssh exit 255) points to <https://dash.fortrabbit.com/new/ssh-key>.
+A failure or Ctrl-C after the backup says whether the database changed and prints the backup path and the command to restore it, `ssh <target> 'set -o pipefail; gunzip -c /data/home/frbit-backup-<UTC time>.sql.gz | mysql "$FORTRABBIT_DB_NAME"'`. Ctrl-C during the import leaves the database partly imported. The backup stays on the environment; remove it once you no longer need it. A failed SSH connection is explained as under [SSH](#ssh).
 
 ## SSH
 
@@ -525,19 +535,68 @@ Several arguments after `--` are quoted one by one, so a space or `;` inside one
 
 The connection uses your own SSH key and the same settings as `db` and `files`: no agent or X11 forwarding and the pinned host key of fortrabbit's SSH endpoints. With a terminal, ssh gets one too; without one, as in scripts, it runs in batch mode and never prompts.
 
+When ssh itself fails (exit 255), frbit reads its message and names the missing step:
+
+| ssh says | frbit says |
+|--|--|
+| `Permission denied (publickey)` | Whether your account has no SSH key, ssh has none to offer here, or the key here is not on your account or needs `ssh-add` for its passphrase. Without a key here: create one with `ssh-keygen -t ed25519`. Then add it with `frbit ssh-keys add` (see [SSH keys](#ssh-keys)) or at <https://dash.fortrabbit.com/new/ssh-key>. |
+| `Too many authentication failures` | ssh offered too many keys: set `IdentitiesOnly yes` and the `IdentityFile` for the host in `~/.ssh/config`. |
+| `Could not resolve hostname`, `Connection refused`, a timeout | The connection failed: check the network, a firewall or VPN, and <https://status.fortrabbit.com>. |
+| `Host key verification failed` | The host key is unknown, changed, or not fortrabbit's. |
+| anything else | All of the above as possible causes. |
+
+frbit learns whether your account has a key from the "Add an SSH key" setup step, and whether this machine has one from `ssh -G` and the SSH agent.
+
+## SSH keys
+
+```sh
+frbit ssh-keys list
+frbit ssh-keys get sk-a1b2c3
+frbit ssh-keys add                            # ~/.ssh/id_ed25519.pub, then ~/.ssh/id_rsa.pub
+frbit ssh-keys add ~/.ssh/work.pub
+frbit ssh-keys delete sk-a1b2c3 --confirm sk-a1b2c3
+```
+
+These are the personal SSH keys of your account. A personal key gives SSH and SFTP access to every environment you can access, for `ssh`, `db` and `files`. Deploy keys of an environment are managed in the dashboard.
+
+`add [file]` sends the public key line of the file; without a file it takes `~/.ssh/id_ed25519.pub`, then `~/.ssh/id_rsa.pub`. fortrabbit accepts ed25519 and rsa keys. A private key file is refused and never sent. A key that is already on your account counts as done. An account holds up to 25 personal SSH keys. Only a browser sign-in (`frbit auth login`) that is not limited to apps can add keys; a personal API token gets 403. fortrabbit emails you about every new key.
+
+`delete <id>` removes the key from every environment; it needs the key ID typed on a terminal or `--confirm <id>` without one, and a browser sign-in with `Allow deletes` that is not limited to apps; a personal API token gets 403.
+
 ## Files
 
 ```sh
 frbit files pull web/uploads -e en-a1b2c3 --dry-run
 frbit files pull storage -e production --delete --confirm en-a1b2c3
 frbit files push web/uploads --environment en-a1b2c3 --confirm en-a1b2c3
+frbit files push content users resources/blueprints public/assets -e production
 ```
 
-`files pull [path]` copies files from `/data/www/` on an environment into the current folder; `files push [path]` copies them the other way. Both run the local `rsync` over `ssh` with your own SSH key; the API token only resolves the environment and its SSH host. The environment comes from `--environment`/`-e` (ID, label or `app/environment`) or from the checkout (see [Link a local project](#link-a-local-project)).
+`files pull [path...]` copies files from `/data/www/` on an environment into the current folder; `files push [path...]` copies them the other way. Both run the local `rsync` over `ssh` with your own SSH key; the API token only resolves the environment and its SSH host. The environment comes from `--environment`/`-e` (ID, label or `app/environment`) or from the checkout (see [Link a local project](#link-a-local-project)).
 
-The path is relative to `/data/www/` and to the current folder; without one, all of `/data/www/` syncs with the current folder. A folder path syncs onto the same-named folder on the other side: `web/uploads` syncs `/data/www/web/uploads` with `./web/uploads`, not into `./web/uploads/uploads`. A file path syncs that file. Absolute paths, `..`, `~`, a path into `.git`, `.fortrabbit` or `.ddev` (in any letter case), and characters other than letters, digits and `. _ - + @ /` are refused before any request. On push, the parent folder of the path must exist on the environment.
+A path is relative to `/data/www/` and to the current folder; without one, all of `/data/www/` syncs with the current folder. A folder path syncs onto the same-named folder on the other side: `web/uploads` syncs `/data/www/web/uploads` with `./web/uploads`, not into `./web/uploads/uploads`. A file path syncs that file. Absolute paths, `..`, `~` and characters other than letters, digits and `. _ - + @ /` are refused before any request. A path frbit never syncs is skipped with a warning: one into `.git`, `.fortrabbit` or `.ddev` at any depth (in any letter case), a `.env` or `.env.*` in the project folder itself, or one named like the dumps, backups and temp files below. When no path is left, the command fails. A `.env` in a subfolder, such as `config/.env`, syncs like any other file. On push, the parent folder of the path must exist on the environment.
 
-Changed files are overwritten on the receiving side. `--delete` also removes files there that the sending side does not have. `--dry-run` lists what would change and copies nothing. rsync always runs with `--exclude=/.git/ --exclude=/.fortrabbit/ --exclude=/.ddev/ --exclude=/.env --exclude=/.env.* --exclude=.frbit-* --exclude=en-*.sql.gz --exclude=ba-*-database* --exclude=ba-*-files*`. The last four match at any depth, so no sync copies or deletes the dumps and backups that `frbit db pull` and `frbit backups download` save under their default names, or their temp files. The first five are anchored at the transfer root, so a whole-folder sync (no path) never copies or deletes the repository, the deploy file, the link file, the local DDEV config with its database dumps, or the local `.env` files; inside a synced subfolder they do not apply.
+Several paths sync in one run with one confirmation. Duplicates and paths inside another given path are dropped; an empty path, or `.` among several, is refused, so an unset shell variable cannot widen the sync to the whole folder. frbit runs one rsync call per path and prints `Syncing <path>` before each call when there is more than one; each call opens its own SSH connection. It does not use `rsync -R`, because the macOS rsync then deletes files next to a synced folder with `--delete` and replaces a symlinked parent folder with a real one. On push, a path that does not exist locally is skipped with a warning, so one command fits every site of a CMS; when none exists, nothing is pushed. A path that does not exist on the sending side ends its call with rsync exit code 23; the other paths still sync, and the command then fails naming exit code 23. Any other failure stops at once.
+
+Changed files are overwritten on the receiving side. `--delete` also removes files there that the sending side does not have. `--dry-run` lists what would change and copies nothing.
+
+No sync copies or deletes these, as a file, folder or symlink:
+
+- `.git`, `.fortrabbit` and `.ddev`, at any depth and in any letter case: the repository, the deploy file, the link file and the local DDEV config with its database dumps.
+- `.frbit-*`, `en-*.sql.gz`, `ba-*-database*` and `ba-*-files*`, at any depth: the dumps and backups that `frbit db pull` and `frbit backups download` save under their default names, and their temp files.
+- `.env` and `.env.*` in the project folder, in any letter case, on a sync without a path. With a path, the path itself is checked when it is read.
+- A file or symlink named `HEAD`, at any depth and in any letter case, on a pull: Git takes a folder with `HEAD`, `objects` and `refs` for a repository. Folders named `head` sync.
+
+These are left out too, and are neither copied nor deleted, until `--include <name>` or the path itself names them:
+
+- At any depth and in any letter case, because they belong to one machine or run commands when a tool opens the project: `.husky`, `.vscode`, `.idea`, `.devcontainer`, `.devcontainer.json`, `.claude`, `.cursor`, `.mcp.json`, `.envrc`, `mise.toml`, `mise.local.toml`, `.mise.toml`, `.mise.local.toml`, `.mise` and `.DS_Store`. Unlike the others, a `.DS_Store` on the receiving side is removed by `--delete`.
+- In the project folder, on a push only: `auth.json` and `.npmrc`, which can hold registry tokens, `public/hot`, which points a site to the local Vite server, and `bootstrap/cache/config.php`, the cached local Laravel config.
+
+`--include` can be repeated and takes only these names: `frbit files push --include auth.json`. `frbit files pull .vscode` works without it.
+
+A push warns on stderr about `*.sql`, `*.pem` and `*.key` files it includes, outside `vendor` and `node_modules`, and goes on.
+
+A pull runs rsync with `--safe-links`: symlinks that stay inside the transfer root are copied, those that point outside of it and all absolute ones are not. `--dry-run` lists them as `ignoring unsafe symlink`. The transfer root is the project folder without a path and the parent of the synced folder with one: `files pull public` copies `public/storage -> ../storage/app/public`, `files pull web/uploads` leaves out `web/uploads/shared -> ../../shared`. A pull refuses a path whose local parent folder is a symlink out of the current folder, or into `.git`, `.fortrabbit` or `.ddev`. A push copies symlinks as they are.
 
 `--exclude <pattern>` adds an rsync exclude pattern and can be repeated: `node_modules` or `uploads/cache` match the end of a path at any depth; a leading `/` anchors a pattern at the transfer root, which is the project folder without a path and the parent of the synced folder with one: `/vendor/` for a whole-folder sync, `/uploads/cache/` for `web/uploads`. Excluded files are neither copied nor deleted, also with `--delete`. Patterns are trimmed; a blank one is refused.
 
@@ -545,7 +604,7 @@ A sync without a path, and any sync with `--delete`, refuses to run from `/`, yo
 
 `files push`, `files pull` without a path, and `files pull --delete` need the environment ID typed on a terminal, or `--confirm <id>` without one; a dry run needs neither. The check runs before rsync starts; with a label or the environment of the checkout, the environment may already have been read from the API to resolve it. When the environment deploys from a Git branch, the warning says that the next deployment overwrites code pushed this way.
 
-On a terminal rsync shows per-file progress (`--progress`). Missing `rsync` or `ssh` fails with how to install it. A rejected SSH key (exit 255) points to <https://dash.fortrabbit.com/new/ssh-key>; any other rsync failure names rsync's exit code. Ctrl-C stops rsync and says the sync stopped partway.
+On a terminal rsync shows per-file progress (`--progress`). Missing `rsync` or `ssh` fails with how to install it. A failed SSH connection is explained as under [SSH](#ssh); any other rsync failure names rsync's exit code. Ctrl-C stops rsync and says the sync stopped partway.
 
 ## People
 
@@ -586,24 +645,33 @@ frbit node-versions list
 
 `plans list` accepts `--region` and `--currency` (`EUR` or `USD`) and filters client-side with `--component <slug>`. `component-presets list` accepts the same `--region` and `--currency` and filters with `--group <slug>`; `templates list` shows the preset group of each template. All catalog lists accept `--json`.
 
-## Git repositories
+## GitHub App and repositories
 
 ```sh
+frbit git install
+frbit git installations
 frbit git repositories
 frbit git branches acme/site
 ```
 
+`git install` opens the dashboard install page, which lets GitHub authorize repository access first when needed and then opens GitHub's install screen. It waits up to 15 minutes for the installation, then prints the GitHub user and the accounts and orgs the fortrabbit GitHub App is installed on. With the app installed, it prints them and opens nothing. `--add` installs the app on another GitHub account or org and waits for that installation. `--no-browser` prints the URL only. The provider argument is optional: `github` is the only one.
+
+`git installations` lists the GitHub accounts and orgs the fortrabbit GitHub App is installed on, with the GitHub user that has repository access. Suspended installations are left out. `--json` prints them as a list, empty without an installation.
+
 ## Backups
 
 ```sh
-frbit backups list en-a1b2c3
+frbit backups list
+frbit backups list en-a1b2c3 --trigger manual
 frbit backups create en-a1b2c3
 frbit backups get ba-a1b2c3
 frbit backups restore ba-a1b2c3 --confirm en-a1b2c3
 frbit backups download ba-a1b2c3 --type database --output ./backups/
 ```
 
-`create` requests a manual backup; it appears in `list` once completed. `list` and `get` take `--json`; `list` also takes `--limit` and `--all`.
+`list` shows the backups of every environment with the backups component, newest first, with their app and environment, 30 to a page; dates are days. Without an environment it lists all of them, in a linked checkout too, like `deployments list`. Name an environment to see only its backups, and narrow further with `--app <app-id>` and `--trigger manual|scheduled`. `list` and `get` take `--json`; `list` also takes `--limit` and `--all` to follow further pages.
+
+`create` requests a manual backup; it appears in `list` once completed.
 
 `restore` overwrites the live database and files of the environment with the backup and cannot be undone. It reads the backup first and shows its environment (name and ID) and creation date; a backup without an environment fails there. It asks you to type the environment ID, or takes `--confirm <environment-id>` without a terminal; a missing or wrong value (also the backup ID) fails before the restore request and names the environment ID to use. `--json` prints the API response of the restore request.
 
@@ -618,9 +686,10 @@ Every command that works on one environment takes it the same way: an ID (`en-a1
 - App names match exactly first, then ignoring case. A name that matches no environment, or more than one, for example two apps named `Shop`, fails and lists the candidates.
 - Names can change: scripts and agents should pass IDs. An app name with spaces needs quotes: `"Acme Shop/main"`.
 
-- Commands that only read (`environments get`, `logs`, `metrics`, `variables get`, the settings `get`/`list` subcommands, `jobs list`, `backups list`, `mysql get`, `db pull`) may omit it. They then use the environment of the checkout, in this order: `FORTRABBIT_ENVIRONMENT`, the file entry for the current branch, the environment deploying the current branch of the connected repository, the only entry in the file. When none applies, a terminal shows the environments of the account as `app/environment` to pick from, by number, name or ID, and offers to save the choice in `.fortrabbit/environments.yml` as `frbit link` does. Without a terminal they fail with `no environment for this checkout; pass the environment ID or run frbit link <env-id>`, followed by up to 20 environments and their IDs.
+- Commands that only read (`environments get`, `logs`, `metrics`, `variables get`, the settings `get`/`list` subcommands, `jobs list`, `mysql get`, `db pull`) may omit it. They then use the environment of the checkout, in this order: `FORTRABBIT_ENVIRONMENT`, the file entry for the current branch, the environment deploying the current branch of the connected repository, the only entry in the file. When none applies, a terminal shows the environments of the account as `app/environment` to pick from, by number, name or ID, and offers to save the choice in `.fortrabbit/environments.yml` as `frbit link` does. Without a terminal they fail with `no environment for this checkout; pass the environment ID or run frbit link <env-id>`, followed by up to 20 environments and their IDs.
 - Commands that change something (`environments update`, `restart`, `deploy`, `variables update`, the settings `update`/`create` subcommands, `components update`, `jobs create`, `backups create`, `mysql rotate-password`, `domains create`) need it named. Without one, or with an empty one, they fail with `name the environment: frbit <command> <env-id|label>`.
 - `deployments list -e` takes an ID, a label or a name; without `-e` it lists every deployment and never reads the checkout.
+- `backups list` takes its environment the same way as an argument; without one it lists every backup and never reads the checkout.
 - `db push` and `files pull|push` keep using the checkout, and pick on a terminal like the read commands, guarded by the `--confirm <en-id>` check. `files` takes the environment with `--environment`/`-e`, because its argument is the path. `db push`, `files push`, `files pull --delete` and a whole-folder `files pull` skip the offer to save, as they may still stop at the confirmation.
 - `--confirm` and the typed confirmation always compare with the resolved `en-` ID, never the label.
 
@@ -638,6 +707,7 @@ When the environment comes from a label or the checkout, one line on stderr says
 ```sh
 frbit link
 frbit link --json
+frbit link --print-id
 frbit link en-a1b2c3
 frbit link en-d4e5f6 --label staging
 frbit link shop/production
@@ -655,6 +725,8 @@ Bare `frbit link` runs the same steps, except the argument, and prints the envir
 
 `source` is `env` (`FORTRABBIT_ENVIRONMENT`), `file` (with `label`) or `repository` (with `repository`, `branch` and `app`). `name`, `sshHost` and `region` come from the API. Without an environment, `--json` fails.
 
+`--print-id` prints only the environment ID and a newline, for scripts such as `--confirm "$(frbit link --print-id)"`. Without an environment it fails and prints nothing to stdout, also on a terminal. It does not combine with an environment, `--label` or `--json`.
+
 `.fortrabbit/environments.yml` lives at the top of the git checkout, so every command finds it from any subfolder; outside git it is read from and written to the current folder.
 
 Without a connection, `frbit link <environment>` writes `.fortrabbit/environments.yml`, a flat map of label to environment ID. The label defaults to the current branch; `--label` sets another one. Bare `frbit link` with nothing to show picks as described in [Choosing the environment](#choosing-the-environment) and writes the pick without asking, outside git under the environment name. Other entries stay; commit the file. `.fortrabbit/deploy.yml` is never touched.
@@ -668,13 +740,14 @@ An ID outside your account fails, for example in a fork of a template. When it c
 
 ## Deleting resources
 
-Apps, environments, domains, jobs, teams, and payment methods can be deleted. The CLI retrieves the resource first, displays the consequences, and requires the exact public ID before sending the irreversible request:
+Apps, environments, domains, jobs, SSH keys, teams, and payment methods can be deleted. The CLI retrieves the resource first, displays the consequences, and requires the exact public ID before sending the irreversible request:
 
 ```sh
 frbit apps delete ap-a1b2c3
 frbit environments delete en-a1b2c3
 frbit domains delete do-a1b2c3
 frbit jobs delete jo-a1b2c3
+frbit ssh-keys delete sk-a1b2c3
 frbit teams delete tm-a1b2c3
 frbit payment-methods delete pm-a1b2c3
 ```
@@ -685,7 +758,7 @@ For intentional non-interactive use, repeat the public ID with `--confirm`. A mi
 frbit apps delete ap-a1b2c3 --confirm ap-a1b2c3
 ```
 
-Deleting an app or environment permanently erases its files and database contents. Deleting a payment method or team can also delete connected apps and environments.
+Deleting an app or environment permanently erases its files and database contents. Deleting a payment method or team can also delete connected apps and environments. Deleting an SSH key removes it from every environment you can access.
 
 ### Exit codes for confirmations
 
@@ -849,13 +922,18 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `Warning`, `Deprecation` and `Sunset` headers were not shown | They print `warning: …` lines on stderr |
 | A path argument with `.` or `..` segments was sent as is | The CLI refuses it before any request |
 | `environments list` printed `ID NAME SOFTWARE UPDATED` | It prints `ID APP NAME UPDATED`; `--json` is unchanged |
+| `backups list` without an environment used the environment of the checkout, and printed `ID STATUS TRIGGER CREATED …` with full times | It lists the backups of every environment, 30 to a page; pass an environment for one. It prints `ID APP ENVIRONMENT TRIGGER CREATED …` with days only; `--json` items gain `app`, `appName` and `environmentName` |
+| `files pull` and `files push` copied editor and agent settings such as `.vscode` and `.claude`, and a push copied `auth.json`, `.npmrc`, `public/hot` and `bootstrap/cache/config.php` | They are left out until `--include <name>` or the path names them |
+| `files pull` copied every symlink, and wrote through a symlinked parent folder | It leaves out absolute symlinks and those that lead out of the transfer root, and refuses a path whose local parent leads out of the current folder |
 | A command with nothing linked failed with `no environment for this checkout; …` only | Without a terminal, the environments of the account follow on the next lines; on a terminal it asks |
+| `auth login --signup` opened the sign-up page | The flag is gone and fails as unknown: the sign-in page also creates accounts |
 
 ## Command reference
 
 | Command | Description |
 | --- | --- |
-| `frbit auth login` | Sign in through the browser. Accepts `--no-browser`, `--json`, `--signup`, `--name`, and `--token-stdin` for a personal API token. |
+| `frbit auth login` | Sign in through the browser. Accepts `--no-browser`, `--json`, `--name`, and `--token-stdin` for a personal API token. |
+| `frbit auth signup [provider]` | Sign up through the browser; `github` opens GitHub's authorize screen right away. Accepts `--no-browser`, `--json`, `--name`. |
 | `frbit auth status` | Validate the credential selected by `--profile` or `FRBIT_TOKEN` and show its kind, expiry, and the next setup step. Accepts `--json`. |
 | `frbit auth logout` | Revoke a browser sign-in and remove the stored credential for the selected profile. |
 | `frbit apps list` | List apps. Accepts `--page`, `--limit`, `--all`, repeatable `--id`, and `--json`. |
@@ -868,7 +946,7 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit environments update <environment>` | Update an environment and its deployment configuration, `--software-version`, `--php-version`. |
 | `frbit environments php-settings get [environment]` / `update <environment>` | Read or change php.ini settings (`--set KEY=VALUE`) and extensions (`--extension NAME=on\|off`). |
 | `frbit environments basic-auth get [environment]` / `update <environment>` | Read or change basic auth; the password only via `--password-stdin`. |
-| `frbit environments firewall-rules list [environment]` / `create <environment>` / `delete <id>` | Manage opened ports; `create` takes `--description` and `--port N[-M]`, `delete` needs `--confirm <id>` without a terminal. |
+| `frbit environments firewall-rules list [environment]` / `create <environment>` / `delete <id>` | Manage opened ports; `create` takes `--description` and `--port N[-M]`, `delete` needs a browser sign-in too, and `--confirm <id>` without a terminal. |
 | `frbit environments components get [environment]` / `update <environment>` | Read or change component sizes (`--component SLUG=SIZE`); update shows prices and needs `--yes` without a terminal. |
 | `frbit environments delete <id>` | Permanently delete an environment. |
 | `frbit environments variables get [environment]` | Get custom and platform-injected environment variables. |
@@ -881,13 +959,14 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit deployments list` / `get <id>` / `logs <id>` | List deployments, get one, or retrieve its logs (`logs --follow` until the deployment ends). `list` accepts `--page`, `--limit`, `--all`, and `--environment`/`-e` (an ID, a label or `app/environment`; default: all deployments). |
 | `frbit domains list` / `get <id>` / `delete <id>` / `create <environment> <name>` / `dns <id>` | List, get, delete, create domains, or show their DNS record. `list` accepts `--page`, `--limit`, `--all`, and repeatable `--id`. |
 | `frbit jobs list [environment]` / `get <id>` / `create <environment>` / `update <id>` / `delete <id>` | Manage workers and cron jobs; `list` shows the jobs-plan limit, `delete` needs `--confirm <id>` without a terminal. |
-| `frbit backups list [environment]` / `get <backup>` / `create <environment>` | List, get, or request backups. `list` accepts `--limit`, `--all`, and `--json`. |
+| `frbit backups list [environment]` / `get <backup>` / `create <environment>` | List, get, or request backups. Without an environment, `list` shows every environment's backups. `list` accepts `--app`, `--trigger`, `--limit`, `--all`, and `--json`. |
 | `frbit backups download <backup>` | Download the files or the database of a backup through a signed link. Accepts `--type files\|database`, `--output` (file, folder, or `-` for stdout), `--force`. |
 | `frbit backups restore <backup>` | Restore a backup, overwriting the live data of its environment; needs `--confirm <environment-id>` without a terminal. Accepts `--json`. |
 | `frbit mysql get [environment]` / `rotate-password <environment>` | Show host, port, user and database (never the password), or generate a new password; `rotate-password` needs `--confirm <environment>` without a terminal. |
 | `frbit db pull [environment]` | Dump the database of an environment to `<environment>.sql.gz` over SSH. Accepts `--output`, `--force`. |
 | `frbit db push <file> [environment]` | Replace the database of an environment with a local dump over SSH, after a backup dump on the environment. Accepts `--confirm`. |
-| `frbit files pull [path]` / `push [path]` | Sync files between `/data/www/` on an environment and the current folder with rsync over SSH. Accept `--environment`/`-e`, `--dry-run`, `--delete`, `--exclude` (repeatable), `--confirm` (push, pull without a path, pull with `--delete`). No sync touches `.frbit-*` or default dump and backup files; a whole-folder sync also leaves `.git/`, `.fortrabbit/`, `.ddev/`, `.env` and `.env.*` alone. |
+| `frbit files pull [path...]` / `push [path...]` | Sync files between `/data/www/` on an environment and the current folder with rsync over SSH. Accept `--environment`/`-e`, `--dry-run`, `--delete`, `--exclude` and `--include` (repeatable), `--confirm` (push, pull without a path, pull with `--delete`). No sync touches `.git`, `.fortrabbit`, `.ddev`, `.frbit-*` or default dump and backup files; a whole-folder sync also leaves `.env` and `.env.*` alone. Editor and agent settings are left out until `--include` names them. |
+| `frbit ssh-keys list` / `get <id>` / `add [file]` / `delete <id>` | Manage the personal SSH keys of your account. `list` accepts `--limit`, `--all`, and `--json`. Without a file, `add` takes `~/.ssh/id_ed25519.pub`, then `id_rsa.pub`; it needs a browser sign-in. `delete` needs `--confirm <id>` without a terminal. |
 | `frbit people list` / `get <id>` | List or get people. `list` accepts `--limit`, `--all`, and repeatable `--id`. |
 | `frbit teams list` / `get <id>` / `delete <id>` | List, get, or delete teams. `list` accepts `--limit` and `--all`. |
 | `frbit payment-methods list` / `get <id>` / `delete <id>` | List, get, or delete payment methods. `list` accepts `--limit` and `--all`. |
@@ -895,7 +974,9 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit plans list` | List component plans with sizes and prices. Accepts `--region`, `--currency`, and `--component`. |
 | `frbit component-presets list` | List component presets per preset group with sizes and prices. Accepts `--region`, `--currency`, and `--group`. |
 | `frbit php-versions list` / `php-extensions list` / `php-settings list` / `node-versions list` | List the available PHP versions, PHP extensions, php.ini directives with accepted values, or Node.js versions. |
-| `frbit git repositories` | List repositories of the connected Git account. |
+| `frbit git install [provider]` | Install the fortrabbit GitHub App in the dashboard and wait for it. Accepts `--add`, `--no-browser`. |
+| `frbit git installations` | List the accounts and orgs the fortrabbit GitHub App is installed on. Accepts `--json`. |
+| `frbit git repositories` | List repositories the fortrabbit GitHub App can access. |
 | `frbit git branches <owner/repo>` | List the branches of a repository. |
 | `frbit link [environment]` | Show the environment of the checkout, or link it: confirm the connected repository, or write `.fortrabbit/environments.yml` at the git top level. Accepts `--label`, `--json` (without an environment). |
 | `frbit uninstall` | Remove the agent setup, the Claude Code plugin, the sign-in, the config and cache folders and the binary after confirmation. Accepts `--yes`. |
@@ -926,4 +1007,8 @@ Global options:
 
 If a command reports that no API token is available, set `FRBIT_TOKEN` for that command or run `frbit auth login`.
 
+An expired or revoked sign-in fails with "the sign-in expired or was revoked" and the `frbit auth login` command for the profile and host in use. A refused `FRBIT_TOKEN` names that variable.
+
 If authentication fails, confirm that the token is active and has access to the expected apps, then run `frbit auth status` to test the exact profile and host in use.
+
+`frbit ssh-keys add` fails with 403 when `FRBIT_TOKEN` holds an API token or the sign-in is limited to apps: run `frbit auth login` without an app limit, or add the key in the dashboard. A 422 saying the key is a deploy key of an environment means the key is in use there: use another key, or remove the deploy key in the dashboard first.

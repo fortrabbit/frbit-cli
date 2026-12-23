@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/fortrabbit/frbit-cli/internal/app"
+	"github.com/fortrabbit/frbit-cli/internal/cmd/gitapp"
 	"github.com/fortrabbit/frbit-cli/internal/cmd/resource"
 	"github.com/fortrabbit/frbit-cli/internal/cmdutil"
 	"github.com/spf13/cobra"
@@ -136,16 +137,16 @@ func money(cents float64) string {
 }
 
 func newCmdGit(factory *app.Factory) *cobra.Command {
-	group := &cobra.Command{Use: "git", Short: "List connected Git repositories and their branches", Args: cobra.NoArgs}
+	group := &cobra.Command{Use: "git", Short: "Install the fortrabbit GitHub App and list its installations, repositories and branches", Args: cobra.NoArgs}
 
 	repositories := resource.NewCmdList(factory, resource.Spec{
 		Use: "repositories", Singular: "repository", Path: "/git-repositories",
 		Fields: []resource.Field{{Header: "REPOSITORY", Key: "fullName"}, {Header: "DEFAULT BRANCH", Key: "defaultBranch"}, {Header: "PRIVATE", Key: "private"}, {Header: "APP", Key: "connectedAppPublicId"}},
 	})
 	repositories.Use = "repositories"
-	repositories.Short = "List repositories of the connected Git account"
+	repositories.Short = "List repositories the fortrabbit GitHub App can access"
 
-	group.AddCommand(repositories, newCmdBranches(factory))
+	group.AddCommand(gitapp.NewCmdInstall(factory), gitapp.NewCmdInstallations(factory), repositories, newCmdBranches(factory))
 	return group
 }
 

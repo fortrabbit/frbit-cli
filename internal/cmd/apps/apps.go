@@ -2,8 +2,11 @@ package apps
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/fortrabbit/frbit-cli/internal/api"
@@ -84,24 +87,43 @@ func newCmdCreate(factory *app.Factory) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			gitRepository := payloadRepository(payload)
+			// The dry run already resolves the repository, so every request may refuse it.
+			withHint := func(err error) error {
+				if gitRepository == "" || !repositoryRefused(err) {
+					return err
+				}
+				return fmt.Errorf("%w\n%s", err, gitAppHint(cmd, client, gitRepository, dashboardOf(cmd, factory)))
+			}
 			if dryRun {
-				return cmdutil.DryRunBilled(cmd, client, "/v1/apps", payload, "app", printJSON)
+				return withHint(cmdutil.DryRunBilled(cmd, client, "/v1/apps", payload, "app", printJSON))
 			}
 			confirmed, err := cmdutil.ConfirmBilled(cmd, factory, client, "/v1/apps", payload, yes)
 			if err != nil {
-				return err
+				return withHint(err)
 			}
 			if !confirmed {
 				return cmdutil.Aborted(cmd.ErrOrStderr())
 			}
 			response, err := client.CreateResource(cmd.Context(), "/v1/apps", payload)
 			if err != nil {
-				return err
+				return withHint(err)
 			}
 			if err := resource.Write(cmd, response, printJSON); err != nil || printJSON {
 				return err
 			}
-			return cmdutil.WriteCloudDomain(cmd.Context(), client, cmd.OutOrStdout(), response.Resource, cmdutil.FirstEnvironment(response.Resource), cmdutil.FirstEnvironment(response.Resource))
+			if err := cmdutil.WriteCloudDomain(cmd.Context(), client, cmd.OutOrStdout(), response.Resource, cmdutil.FirstEnvironment(response.Resource), cmdutil.FirstEnvironment(response.Resource)); err != nil {
+				return err
+			}
+			if gitRepository != "" {
+				return nil
+			}
+			hint := gitAppHint(cmd, client, "", dashboardOf(cmd, factory))
+			if hint == "" {
+				return nil
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "\n%s\n", hint)
+			return err
 		},
 	}
 	command.Flags().StringVarP(&file, "file", "f", "", "Read the complete request body from a JSON file ('-' for stdin)")
@@ -353,4 +375,71 @@ func partialFailure(settingsApplied bool, verb string, err error) error {
 		return err
 	}
 	return fmt.Errorf("app settings updated, but %s the repository failed: %w", verb, err)
+}
+
+// payloadRepository is the repository of the create request, from the flags or --file.
+func payloadRepository(payload any) string {
+	var body struct {
+		InitialEnvironment struct {
+			Deployment struct {
+				Git struct {
+					Repository string `json:"repository"`
+				} `json:"git"`
+			} `json:"deployment"`
+		} `json:"initialEnvironment"`
+	}
+	if raw, err := json.Marshal(payload); err == nil {
+		_ = json.Unmarshal(raw, &body)
+	}
+	return body.InitialEnvironment.Deployment.Git.Repository
+}
+
+// repositoryRefused matches FRAPI's refusals of the repository: the git field (422) or no GitHub user at all (409).
+func repositoryRefused(err error) bool {
+	httpErr, ok := errors.AsType[*api.HTTPError](err)
+	if !ok {
+		return false
+	}
+	switch httpErr.Status {
+	case http.StatusUnprocessableEntity:
+		if httpErr.Problem != nil {
+			return slices.ContainsFunc(httpErr.Problem.Violations, func(violation api.Violation) bool { return violation.PropertyPath == "git" })
+		}
+		return strings.HasPrefix(httpErr.Message, "git: ")
+	case http.StatusConflict:
+		return strings.Contains(httpErr.Message, "GitHub is not connected")
+	}
+	return false
+}
+
+func dashboardOf(cmd *cobra.Command, factory *app.Factory) func() (string, error) {
+	return func() (string, error) { return cmdutil.DashboardURL(cmd, factory) }
+}
+
+// gitAppHint says what deploying from GitHub still needs, for repository or, without one, for any repository; empty when nothing.
+func gitAppHint(cmd *cobra.Command, client *api.Client, repository string, dashboard func() (string, error)) string {
+	response, err := client.You(cmd.Context())
+	if err != nil {
+		return ""
+	}
+	you := response.You
+	if repository == "" {
+		if you.GitAppInstalled {
+			return ""
+		}
+		return "Deploy on every git push to GitHub: install the fortrabbit GitHub App, then connect a repository.\n  " + cmdutil.GitInstallCommand
+	}
+	owner, _, _ := strings.Cut(repository, "/")
+	if slices.ContainsFunc(you.GitInstallationAccounts, func(account string) bool { return strings.EqualFold(account, owner) }) {
+		dashboardURL, err := dashboard()
+		if err != nil {
+			return ""
+		}
+		return fmt.Sprintf("The fortrabbit GitHub App is installed on %s but can't access %s. Grant it access to the repository on GitHub: \"Manage on GitHub\" in\n  %s/you/git-apps", owner, repository, dashboardURL)
+	}
+	command := cmdutil.GitInstallCommand
+	if you.GitAppInstalled {
+		command += " --add"
+	}
+	return fmt.Sprintf("Deploying from %s needs the fortrabbit GitHub App on %s. Install it:\n  %s", repository, owner, command)
 }

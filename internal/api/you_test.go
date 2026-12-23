@@ -9,8 +9,8 @@ import (
 
 func TestYouDecodesBareObjectAndDataEnvelope(t *testing.T) {
 	for name, body := range map[string]string{
-		"bare": `{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"connect_git","instruction":"Connect GitHub","url":"https://dash.example/git"},"optional":[{"step":"ssh_key","done":false,"instruction":"Add an SSH key","url":"https://dash.example/ssh"}]}`,
-		"data": `{"data":{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"connect_git","instruction":"Connect GitHub","url":"https://dash.example/git"},"optional":[{"step":"ssh_key","done":false,"instruction":"Add an SSH key","url":"https://dash.example/ssh"}]}}`,
+		"bare": `{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"connect_git","instruction":"Connect GitHub","url":"https://dash.example/git"},"optional":[{"step":"add_ssh_key","done":false,"instruction":"Add an SSH key","url":"https://dash.example/ssh"}]}`,
+		"data": `{"data":{"publicId":"pe-abc123","email":"ada@example.com","name":"Ada","next":{"step":"connect_git","instruction":"Connect GitHub","url":"https://dash.example/git"},"optional":[{"step":"add_ssh_key","done":false,"instruction":"Add an SSH key","url":"https://dash.example/ssh"}]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -40,5 +40,17 @@ func TestYouDecodesBareObjectAndDataEnvelope(t *testing.T) {
 				t.Fatalf("raw next = %s", response.Next)
 			}
 		})
+	}
+}
+
+func TestOptionalStepLinkIsHTTPSOnly(t *testing.T) {
+	for raw, want := range map[string]string{"https://dash.example/ssh": "https://dash.example/ssh", "http://dash.example/ssh": "", "/ssh": "", "javascript:x": "", "https://dash.example/\x1b]8;;x\x07": ""} {
+		url := raw
+		if got := (OptionalStep{URL: &url}).Link(); got != want {
+			t.Errorf("Link(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	if (OptionalStep{}).Link() != "" {
+		t.Error("Link without URL")
 	}
 }

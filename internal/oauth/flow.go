@@ -35,18 +35,17 @@ const (
 )
 
 type Options struct {
-	Host         string
-	DashboardURL string
-	OpenBrowser  func(string) error
-	Out          io.Writer
-	Timeout      time.Duration
-	HTTPClient   *http.Client
+	Host        string
+	OpenBrowser func(string) error
+	Out         io.Writer
+	Timeout     time.Duration
+	HTTPClient  *http.Client
 	// OnURL replaces the default sign-in prompt on Out, for machine-readable output. It gets the URL and the confirmation code.
 	OnURL func(authorizeURL string, confirmationCode string) error
-	// Signup sends prompt=create, so a person without an account lands on the sign-up page.
-	Signup bool
 	// NameHint suggests the name for a new account, sent as name_hint.
 	NameHint string
+	// ProviderHint makes the sign-in page start that provider's authorize flow without a click, sent as provider_hint.
+	ProviderHint string
 }
 
 // ValidateNameHint checks the name suggestion the way FRAPI does: 1 to 100 characters, no control characters.
@@ -102,12 +101,18 @@ func (e *TokenError) Error() string {
 	return message
 }
 
+// Refused reports a refresh token the server no longer accepts (invalid_grant) or a 401 from the token endpoint.
+func (e *TokenError) Refused() bool {
+	return e.Code == "invalid_grant" || e.Status == http.StatusUnauthorized
+}
+
 type serverMetadata struct {
 	Issuer                string   `json:"issuer"`
 	AuthorizationEndpoint string   `json:"authorization_endpoint"`
 	TokenEndpoint         string   `json:"token_endpoint"`
 	RevocationEndpoint    string   `json:"revocation_endpoint"`
 	ScopesSupported       []string `json:"scopes_supported"`
+	DashboardURL          string   `json:"dashboard_url"`
 }
 
 func (m serverMetadata) clientID() string {
@@ -166,7 +171,7 @@ func Login(ctx context.Context, options Options) (credentials.Credential, error)
 	if err != nil {
 		return credentials.Credential{}, err
 	}
-	connectedURL, err := connectedURL(options.DashboardURL)
+	connectedURL, err := connectedURL(metadata.DashboardURL)
 	if err != nil {
 		return credentials.Credential{}, err
 	}
@@ -417,11 +422,11 @@ func (m serverMetadata) authorizeURL(redirectURI string, challenge string, confi
 	query.Set("code_challenge_method", "S256")
 	query.Set("state", state)
 	query.Set("confirmation_challenge", confirmation)
-	if options.Signup {
-		query.Set("prompt", "create")
-	}
 	if options.NameHint != "" {
 		query.Set("name_hint", options.NameHint)
+	}
+	if options.ProviderHint != "" {
+		query.Set("provider_hint", options.ProviderHint)
 	}
 	endpoint.RawQuery = query.Encode()
 	return endpoint.String(), nil
@@ -503,10 +508,21 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// DashboardURL is the dashboard the API host names in its sign-in server metadata.
+func DashboardURL(ctx context.Context, httpClient *http.Client, host string) (string, error) {
+	metadata, err := discover(ctx, tokenClient(httpClient), host)
+	if err != nil {
+		return "", err
+	}
+	if _, err := checkEndpoint(metadata.DashboardURL); err != nil {
+		return "", fmt.Errorf("sign-in server metadata dashboard_url: %w", err)
+	}
+	return strings.TrimRight(metadata.DashboardURL, "/"), nil
+}
+
 func connectedURL(dashboardURL string) (string, error) {
-	parsed, err := url.Parse(dashboardURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return "", fmt.Errorf("invalid dashboard URL %q", dashboardURL)
+	if _, err := checkEndpoint(dashboardURL); err != nil {
+		return "", fmt.Errorf("sign-in server metadata dashboard_url: %w", err)
 	}
 	return strings.TrimRight(dashboardURL, "/") + connectedPath, nil
 }

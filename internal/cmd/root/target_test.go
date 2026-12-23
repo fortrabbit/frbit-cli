@@ -72,7 +72,6 @@ func TestEnvironmentTargetsOfOtherGroups(t *testing.T) {
 		usage        string
 	}{
 		{words: []string{"jobs", "list"}},
-		{words: []string{"backups", "list"}},
 		{words: []string{"mysql", "get"}},
 		{words: []string{"jobs", "create"}, flags: []string{"--name", "q", "--command", "php artisan queue:work", "--type", "worker"}, write: true},
 		{words: []string{"backups", "create"}, write: true},

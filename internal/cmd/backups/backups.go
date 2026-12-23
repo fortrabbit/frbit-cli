@@ -25,34 +25,59 @@ import (
 
 var downloadTypes = []string{"database", "files"}
 
+var triggers = []string{"manual", "scheduled"}
+
 var spec = resource.Spec{
 	Use: "backups", Singular: "backup", Path: "/backups",
-	Fields: []resource.Field{{Header: "ID", Key: "publicId"}, {Header: "STATUS", Key: "status"}, {Header: "TRIGGER", Key: "trigger"}, {Header: "CREATED", Key: "createdAt"}, {Header: "FILES BYTES", Key: "filesSizeBytes"}, {Header: "DB BYTES", Key: "databaseSizeBytes"}, {Header: "AVAILABLE UNTIL", Key: "availableUntil"}},
+	Fields: []resource.Field{{Header: "ID", Key: "publicId"}, {Header: "APP", Key: "appName"}, {Header: "ENVIRONMENT", Key: "environmentName"}, {Header: "TRIGGER", Key: "trigger"}, {Header: "CREATED", Key: "createdAt", Format: date}, {Header: "FILES BYTES", Key: "filesSizeBytes"}, {Header: "DB BYTES", Key: "databaseSizeBytes"}, {Header: "AVAILABLE UNTIL", Key: "availableUntil", Format: date}},
+}
+
+// date renders an ISO 8601 time as its day, like the dashboard list.
+func date(value any) string {
+	text, _ := value.(string)
+	parsed, err := time.Parse(time.RFC3339, text)
+	if err != nil {
+		return "-"
+	}
+	return parsed.Format("2006-01-02")
 }
 
 func NewCmdBackups(factory *app.Factory) *cobra.Command {
-	command := &cobra.Command{Use: "backups", Short: "List, create, restore and download backups of an environment", Args: cobra.NoArgs}
-	command.AddCommand(link.Documented(newCmdList(factory), false), newCmdGet(factory), link.Documented(newCmdCreate(factory), true), newCmdRestore(factory), newCmdDownload(factory))
+	command := &cobra.Command{Use: "backups", Short: "List, create, restore and download backups", Args: cobra.NoArgs}
+	command.AddCommand(newCmdList(factory), newCmdGet(factory), link.Documented(newCmdCreate(factory), true), newCmdRestore(factory), newCmdDownload(factory))
 	return command
 }
 
 func newCmdList(factory *app.Factory) *cobra.Command {
 	var printJSON, all bool
 	var limit int
+	var appID, trigger string
 	command := &cobra.Command{
 		Use:   "list [environment]",
-		Short: "List the backups of an environment",
+		Short: "List backups, newest first",
+		Long:  "List backups, newest first. Without an environment, it lists the backups of every environment with the backups component, in a linked checkout too. The environment is an ID, a label from .fortrabbit/environments.yml, or app/environment by name.",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("app") && appID == "" {
+				return errors.New("--app must not be empty")
+			}
+			if len(args) == 1 && strings.TrimSpace(args[0]) == "" {
+				return errors.New("the environment must not be empty; leave it out to list every environment")
+			}
+			if cmd.Flags().Changed("trigger") && !slices.Contains(triggers, trigger) {
+				return fmt.Errorf("--trigger must be one of: %s", strings.Join(triggers, ", "))
+			}
 			client, err := cmdutil.APIClient(cmd, factory)
 			if err != nil {
 				return err
 			}
-			env, err := link.ReadEnvironment(cmd, client, link.FirstArg(args))
-			if err != nil {
-				return err
+			filters := map[string]string{"app": appID, "trigger": trigger}
+			if env := link.FirstArg(args); env != "" {
+				if filters["environment"], err = link.ReadEnvironment(cmd, client, env); err != nil {
+					return err
+				}
 			}
-			response, err := resource.ListPaged(cmd, client, "/v1/environments/"+url.PathEscape(env)+"/backups", limit, all)
+			response, err := resource.ListPaged(cmd, client, "/v1/backups", filters, limit, all, !printJSON)
 			if err != nil {
 				return err
 			}
@@ -63,6 +88,8 @@ func newCmdList(factory *app.Factory) *cobra.Command {
 		},
 	}
 	command.Flags().BoolVar(&printJSON, "json", false, "Print the API response as JSON")
+	command.Flags().StringVar(&appID, "app", "", "Only backups of this app, an app ID")
+	command.Flags().StringVar(&trigger, "trigger", "", "Only manual or only scheduled backups")
 	resource.AddPageFlags(command, "backups", &limit, &all)
 	return command
 }

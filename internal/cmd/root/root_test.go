@@ -320,6 +320,8 @@ func TestRootRegistersPublicWriteCommands(t *testing.T) {
 		{"domains", "delete"},
 		{"teams", "delete"},
 		{"payment-methods", "delete"},
+		{"ssh-keys", "add"},
+		{"ssh-keys", "delete"},
 	} {
 		found, remaining, err := command.Find(arguments)
 		if err != nil {
@@ -725,7 +727,7 @@ func youServer(t *testing.T, bearer string) *httptest.Server {
 		case "/v1/apps":
 			_, _ = writer.Write([]byte(`[]`))
 		case "/v1/you":
-			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","email":"ada@example.com","next":{"step":"connect_git","instruction":"Connect GitHub.","url":null},"optional":[]}`))
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","email":"ada@example.com","next":{"step":"ready","instruction":"Nothing open: create an app or deploy.","url":null},"optional":[{"step":"install_git_app","done":false,"instruction":"Install the fortrabbit GitHub App to deploy from a repository.","url":null}]}`))
 		default:
 			http.NotFound(writer, request)
 		}
@@ -752,7 +754,7 @@ func TestLegacyKeychainTokenStillAuthenticates(t *testing.T) {
 			t.Fatalf("%v: %v", args, err)
 		}
 	}
-	for _, expected := range []string{"Credential: API token", "Account: ada@example.com", "Next: Connect GitHub."} {
+	for _, expected := range []string{"Credential: API token", "Account: ada@example.com", "Optional: Install the fortrabbit GitHub App to deploy from a repository.\n  frbit git install\n"} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("output %q does not contain %q", output.String(), expected)
 		}
@@ -783,7 +785,7 @@ func TestAuthStatusJSONReportsOAuthCredential(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &status); err != nil {
 		t.Fatalf("decode %q: %v", output.String(), err)
 	}
-	if status.Status != "signed_in" || status.Profile != app.DefaultProfile || status.Host != server.URL || status.Kind != credentials.KindOAuth || !status.ExpiresAt.Equal(expiresAt) || status.Next.Step != "connect_git" {
+	if status.Status != "signed_in" || status.Profile != app.DefaultProfile || status.Host != server.URL || status.Kind != credentials.KindOAuth || !status.ExpiresAt.Equal(expiresAt) || status.Next.Step != "ready" {
 		t.Fatalf("status = %#v", status)
 	}
 }
@@ -893,6 +895,10 @@ type dryRunCall struct {
 func billingServer(t *testing.T, pricing string, calls *[]dryRunCall) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet && request.URL.Path == "/v1/you" {
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","gitAppInstalled":true}`))
+			return
+		}
 		var body map[string]any
 		_ = json.NewDecoder(request.Body).Decode(&body)
 		dryRun, _ := body["dryRun"].(bool)
@@ -1000,6 +1006,10 @@ func TestDryRunSendsNoIdempotencyKey(t *testing.T) {
 // answerDryRun serves create dry runs with a trial price and passes everything else to next.
 func answerDryRun(next http.HandlerFunc) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet && request.URL.Path == "/v1/you" {
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","gitAppInstalled":true}`))
+			return
+		}
 		raw, _ := io.ReadAll(request.Body)
 		var body map[string]any
 		_ = json.Unmarshal(raw, &body)
@@ -1021,7 +1031,7 @@ func TestAppsCreateRefusesWithoutPrice(t *testing.T) {
 			var calls []dryRunCall
 			server := billingServer(t, pricing, &calls)
 			_, err := runAppsCreate(t, server, false, "", "--yes")
-			if err == nil || !strings.Contains(err.Error(), "dry run returned no price; refusing to create") {
+			if err == nil || !strings.Contains(err.Error(), "dry run returned no price; refusing to continue") {
 				t.Fatalf("err = %v", err)
 			}
 			if len(calls) != 1 || !calls[0].dryRun {

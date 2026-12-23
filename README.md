@@ -32,8 +32,7 @@ for machine-readable output: `{"url": …, "confirmation_code": …, "status": "
 The credential refreshes itself; `frbit auth status` shows its expiry and the next
 setup step.
 
-`--signup` opens the sign-up page, for people without an account.
-`--name "<name>"` suggests the name for the new account (1 to 100 characters).
+`--name "<name>"` suggests the name for a new account (1 to 100 characters).
 
 In CI or without a browser, store a personal API token from standard input:
 
@@ -122,6 +121,9 @@ just build
 ./frbit
 ```
 
+Command names, flags and messages use the terms of the
+[glossary](https://docs.fortrabbit.com/platform/objects/glossary), never a word from an "Also called" line as a name for that concept.
+
 ### Target a development API
 
 The default API host is `https://api.fortrabbit.com`. For a single command, use
@@ -140,12 +142,11 @@ To persist a host and token in your local CLI configuration and operating-system
 keychain, log in against that host:
 
 ```sh
-FRBIT_DASHBOARD_URL=http://localhost:3001 \
-  just run --host http://localhost:8085 auth login
+just run --host http://localhost:8085 auth login
 ```
 
-`FRBIT_DASHBOARD_URL` controls the dashboard origin for the page shown after the
-browser sign-in and for the token creation link.
+After the browser sign-in, the CLI shows the dashboard that the host names in its
+sign-in metadata, so a local FRAPI sends you to the local dashboard.
 
 Host resolution is: `--host`, `FRBIT_HOST`, saved host, then the production
 default. The CLI warns before it sends credentials to a non-default host; only

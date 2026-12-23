@@ -107,7 +107,7 @@ func pagedHandler(t *testing.T, path string, first, second string, headers map[s
 
 func TestJobsAndBackupsListFollowPages(t *testing.T) {
 	jobs := pagedHandler(t, "/v1/environments/en-abc123/jobs", `{"publicId":"jo-aaa111","name":"a"}`, `{"publicId":"jo-bbb222","name":"b"}`, map[string]string{"X-Jobs-Count": "2", "X-Jobs-Limit": "3"})
-	backups := pagedHandler(t, "/v1/environments/en-abc123/backups", `{"publicId":"ba-aaa111"}`, `{"publicId":"ba-bbb222"}`, nil)
+	backups := pagedHandler(t, "/v1/backups", `{"publicId":"ba-aaa111"}`, `{"publicId":"ba-bbb222"}`, nil)
 	for _, test := range []struct {
 		handler      http.HandlerFunc
 		args         []string
