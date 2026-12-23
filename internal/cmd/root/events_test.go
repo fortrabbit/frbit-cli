@@ -1,0 +1,107 @@
+package root
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func eventJSON(id, verb, channel string) string {
+	return fmt.Sprintf(`{"id":%q,"url":"https://dash.fortrabbit.com/events/%s","occurredAt":"2026-11-01T10:00:00+00:00","verb":%q,"outcome":null,"issuer":{"type":"person","id":null,"name":"Ada","channel":%q,"credential":null,"agent":null},"target":{"type":"environment","id":"en-abc123","name":"production","exists":true},"targetDetail":"PHP version","subObject":null,"oldValue":"8.3","newValue":"8.4","cause":null,"causedCounts":[]}`, id, id, verb, channel)
+}
+
+// eventPages answers two pages of two events, the first with a rel="next" link, and records every query.
+func eventPages(t *testing.T, queries *[]string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/events" {
+			t.Fatalf("unexpected %s", r.URL)
+		}
+		*queries = append(*queries, r.URL.RawQuery)
+		if r.URL.Query().Get("before") == "ev-bbbbbbbbbb" {
+			_, _ = w.Write([]byte(`[` + eventJSON("ev-cccccccccc", "restarted", "cli") + `,` + eventJSON("ev-dddddddddd", "restarted", "cli") + `]`))
+			return
+		}
+		next := r.URL.Query()
+		next.Set("before", "ev-bbbbbbbbbb")
+		w.Header().Set("Link", `<http://`+r.Host+`/v1/docs.jsonld>; rel="http://www.w3.org/ns/hydra/core#apiDocumentation"`)
+		w.Header().Add("Link", `</v1/events?`+next.Encode()+`>; rel="next"`)
+		_, _ = w.Write([]byte(`[` + eventJSON("ev-aaaaaaaaaa", "changed", "mcp") + `,` + eventJSON("ev-bbbbbbbbbb", "changed", "dashboard") + `]`))
+	}
+}
+
+func TestEventsListFollowsPagesToTheLimitAndPrintsTheCommandForOlderEvents(t *testing.T) {
+	var queries []string
+	output, err := runDomains(t, eventPages(t, &queries), "events", "list", "--app", "ap-abc123", "--team", "te-abc123", "-q", "PHP version", "--cause", "ev-zzzzzzzzzz", "--limit", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ev-aaaaaaaaaa", "ev-bbbbbbbbbb", "ev-cccccccccc", "mcp", "changed environment production: PHP version 8.3 → 8.4", `Older events: frbit events list --limit 3 --app ap-abc123 --team te-abc123 --cause ev-zzzzzzzzzz -q "PHP version" --before ev-cccccccccc`} {
+		if !strings.Contains(output, want) {
+			t.Errorf("output lacks %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "ev-dddddddddd") {
+		t.Errorf("output goes past the limit:\n%s", output)
+	}
+	if len(queries) != 2 || !strings.Contains(queries[0], "app=ap-abc123") || !strings.Contains(queries[0], "team=te-abc123") || !strings.Contains(queries[0], "q=PHP+version") || !strings.Contains(queries[0], "cause=ev-zzzzzzzzzz") || !strings.Contains(queries[0], "limit=3") || !strings.Contains(queries[1], "limit=1") {
+		t.Fatalf("queries = %v", queries)
+	}
+}
+
+func TestEventsListAllReadsEveryPageAndNamesNoOlderEvents(t *testing.T) {
+	var queries []string
+	output, err := runDomains(t, eventPages(t, &queries), "events", "list", "--all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output, "ev-dddddddddd") || strings.Contains(output, "Older events") || !strings.Contains(queries[0], "limit=100") {
+		t.Fatalf("queries = %v, output:\n%s", queries, output)
+	}
+}
+
+func TestEventsListJSONIsOneArrayOfTheListedEvents(t *testing.T) {
+	var queries []string
+	output, err := runDomains(t, eventPages(t, &queries), "events", "list", "--limit", "3", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []map[string]any
+	if err := json.Unmarshal([]byte(output), &listed); err != nil {
+		t.Fatalf("%v:\n%s", err, output)
+	}
+	if len(listed) != 3 || listed[2]["id"] != "ev-cccccccccc" || listed[0]["url"] != "https://dash.fortrabbit.com/events/ev-aaaaaaaaaa" {
+		t.Fatalf("listed = %v", listed)
+	}
+}
+
+func TestEventsListWithoutEvents(t *testing.T) {
+	output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`[]`)) }, "events", "list")
+	if err != nil || strings.TrimSpace(output) != "No events found." {
+		t.Fatalf("err = %v\n%s", err, output)
+	}
+}
+
+func TestEventsShowPrintsTheChannelAndTheDashboardLink(t *testing.T) {
+	output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/events/ev-aaaaaaaaaa" {
+			t.Fatalf("unexpected %s", r.URL)
+		}
+		_, _ = w.Write([]byte(eventJSON("ev-aaaaaaaaaa", "changed", "mcp")))
+	}, "events", "show", "ev-aaaaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"issuer.channel", "mcp", "https://dash.fortrabbit.com/events/ev-aaaaaaaaaa", "oldValue", "8.3"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("output lacks %q:\n%s", want, output)
+		}
+	}
+}
+
+func TestEventsListRejectsAllWithLimit(t *testing.T) {
+	if _, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) { t.Fatalf("unexpected %s", r.URL) }, "events", "list", "--all", "--limit", "5"); err == nil {
+		t.Fatal("expected an error")
+	}
+}
