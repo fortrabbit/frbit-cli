@@ -41,7 +41,7 @@ func NewCmdFiles(factory *app.Factory) *cobra.Command {
 // sharedHelp ends the long help of pull and push.
 const sharedHelp = `.git, .fortrabbit and .ddev (in any letter case), files named like the default outputs of db pull and backups download (en-*.sql.gz, ba-*-database*, ba-*-files*) and .frbit-* temp files are never copied or deleted, at any depth. Without a path, .env and .env.* in the current folder and in /data/www/ are never copied or deleted either. A path into .git, .fortrabbit or .ddev at any depth, a .env or .env.* in the project folder itself, and a path named like the files above are skipped with a warning among several paths and fail alone; a .env in a subfolder, such as config/.env, syncs like any file.
 
-Editor, agent and tool settings (.husky, .vscode, .idea, .devcontainer, .claude, .cursor, .mcp.json, .envrc, mise.toml, .mise.toml) and .DS_Store are left out at any depth. A push also leaves out auth.json, .npmrc, public/hot and bootstrap/cache/config.php of the project folder. --include <name> syncs one of them and can be repeated; a path that names one, such as .vscode, syncs it too.
+Editor, agent and tool settings (.husky, .vscode, .idea, .devcontainer, .devcontainer.json, .claude, .cursor, .mcp.json, .envrc, mise.toml, .mise and their local variants) and .DS_Store are left out at any depth. A push also leaves out auth.json, .npmrc, public/hot and bootstrap/cache/config.php of the project folder. --include <name> syncs one of them and can be repeated; a path that names one, such as .vscode, syncs it too.
 
 --exclude <pattern> leaves more files out, and can be repeated. It takes an rsync pattern: node_modules or uploads/cache match at the end of a path at any depth, and a leading / anchors a pattern at the top of the transfer, which is the project folder without a path and the parent of the synced folder with one (/vendor/ without a path, /uploads/cache/ for web/uploads). Excluded files are neither copied nor deleted.
 
@@ -65,7 +65,7 @@ func newCmdSync(factory *app.Factory, push bool) *cobra.Command {
 
 A path is relative to /data/www/ and to the current folder; without one, all of /data/www/ is synced into the current folder. A folder path syncs that folder onto the same-named local folder, so web/uploads syncs /data/www/web/uploads into ./web/uploads. Several paths sync in one run, one rsync call each; a path that does not exist on the environment fails after the others are copied. Absolute paths, .. and characters outside letters, digits and . _ - + @ / are refused.
 
-Symlinks that point outside the project folder, or with a path outside the parent of the synced folder, and all absolute ones are not copied; --dry-run lists them. A path whose local parent folder is a symlink out of the current folder is refused. Without a path, a HEAD in the top folder is not copied either.
+Symlinks that point outside the project folder, or with a path outside the parent of the synced folder, and all absolute ones are not copied; --dry-run lists them. A path whose local parent folder is a symlink out of the current folder is refused. A file or symlink named HEAD is not copied either, at any depth: Git would take its folder for a repository.
 
 Files that changed are overwritten locally. --delete also removes local files that do not exist on the environment. Without a path, and with --delete, it asks you to type the environment ID on a terminal; without one, pass --confirm <environment>. --dry-run lists what would change and needs no confirmation.
 
@@ -132,13 +132,16 @@ func cleanPath(raw string) (string, error) {
 	}
 	// A path the excludes would skip copies nothing; the anchored ones (the root .env) only guard the top of the project.
 	base := path.Base(clean)
-	for _, pattern := range excludes {
-		pattern = strings.TrimPrefix(pattern, "--exclude=")
-		if strings.HasPrefix(pattern, "/") && strings.Contains(clean, "/") {
-			continue
-		}
-		if matched, _ := path.Match(strings.Trim(pattern, "/"), base); matched {
+	for _, pattern := range []string{".frbit-*", "en-*.sql.gz", "ba-*-database*", "ba-*-files*"} {
+		if matched, _ := path.Match(pattern, base); matched {
 			return "", protectedError{raw, "matches " + pattern}
+		}
+	}
+	if !strings.Contains(clean, "/") {
+		for _, pattern := range []string{".env", ".env.*"} {
+			if matched, _ := path.Match(pattern, strings.ToLower(base)); matched {
+				return "", protectedError{raw, "matches /" + pattern}
+			}
 		}
 	}
 	return clean, nil
@@ -263,29 +266,50 @@ func cleanPaths(args []string, stderr io.Writer) ([]string, error) {
 }
 
 // excludes keep local secrets (top level only) and the repository, its link file, the local DDEV config, dumps, backups and temp files (any depth) out of a sync and a --delete. A trailing slash would let a file or symlink of that name through.
-var excludes = []string{"--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*"}
+var excludes = append(excludeArgs(".git", ".fortrabbit", ".ddev", "/.env", "/.env.*"), "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*")
 
-// excludeHead keeps a whole-folder pull from turning the project folder into a bare Git repository, whose config can run commands.
-const excludeHead = "--exclude=/[hH][eE][aA][dD]"
+// headArgs keep a pull from creating a bare Git repository, whose config can run commands: Git needs a HEAD file or symlink in it. Folders of that name still sync.
+var headArgs = []string{"--include=" + anyCase("HEAD") + "/", "--exclude=" + anyCase("HEAD")}
 
 // toolFiles belong to one machine or run commands when an editor, a shell, an agent or Git opens the project. They are left out at any depth unless --include or the path names them.
-var toolFiles = []string{".husky", ".vscode", ".idea", ".devcontainer", ".claude", ".cursor", ".mcp.json", ".envrc", "mise.toml", ".mise.toml", ".DS_Store"}
+var toolFiles = []string{".husky", ".vscode", ".idea", ".devcontainer", ".claude", ".cursor", ".mcp.json", ".envrc", "mise.toml", ".mise.toml", ".devcontainer.json", "mise.local.toml", ".mise.local.toml", ".mise", ".DS_Store"}
 
 // localFiles are paths from the project folder that hold credentials or the state of a local build. They are left out of a push unless --include or the path names them.
 var localFiles = []string{"auth.json", ".npmrc", "public/hot", "bootstrap/cache/config.php"}
 
 // anyCase returns the rsync pattern for name in any letter case, since .VSCODE is the same folder on a case-insensitive file system.
-func anyCase(name string) string {
-	var pattern strings.Builder
-	for _, char := range name {
-		lower, upper := strings.ToLower(string(char)), strings.ToUpper(string(char))
-		if lower == upper {
-			pattern.WriteRune(char)
-		} else {
-			pattern.WriteString("[" + lower + upper + "]")
+func anyCase(name string) string { return strings.Join(anyCaseParts(name), "") }
+
+func anyCaseParts(name string) []string {
+	parts := strings.Split(name, "")
+	for i, char := range parts {
+		if lower, upper := strings.ToLower(char), strings.ToUpper(char); lower != upper {
+			parts[i] = "[" + lower + upper + "]"
 		}
 	}
-	return pattern.String()
+	return parts
+}
+
+// excludeArgs returns the rsync excludes for names in any spelling that opens the same file on macOS, which also folds \u017f to s and \u212a to k.
+func excludeArgs(names ...string) []string {
+	var args []string
+	for _, name := range names {
+		patterns := []string{""}
+		for _, char := range anyCaseParts(name) {
+			folded := map[string]string{"[sS]": "\u017f", "[kK]": "\u212a"}[char]
+			for i, pattern := range patterns {
+				patterns[i] = pattern + char
+				if folded != "" {
+					// Its own pattern: rsync before 3.0 reads a bracket byte by byte.
+					patterns = append(patterns, pattern+folded)
+				}
+			}
+		}
+		for _, pattern := range patterns {
+			args = append(args, "--exclude="+pattern)
+		}
+	}
+	return args
 }
 
 // toolArgs returns the rsync filters that leave toolFiles, and on a push localFiles, out of the sync of rel.
@@ -296,11 +320,11 @@ func toolArgs(rel string, push bool, includes []string) []string {
 			continue
 		}
 		if name == ".DS_Store" {
-			// Perishable: --delete still removes a folder that holds nothing else.
-			args = append(args, "--filter=-p "+anyCase(name))
+			// Hidden, not excluded: --delete still removes a folder that holds nothing else.
+			args = append(args, "--filter=H "+anyCase(name))
 			continue
 		}
-		args = append(args, "--exclude="+anyCase(name))
+		args = append(args, excludeArgs(name)...)
 	}
 	if !push {
 		return args
@@ -409,14 +433,15 @@ func rsyncArgs(interactive bool, rsh string, opts options, rel string, push bool
 	}
 	args = append(args, toolArgs(rel, push, opts.includes)...)
 	if !push {
-		if whole {
-			args = append(args, excludeHead)
-		}
 		// A copied symlink out of the tree would redirect a later pull to a folder outside the project.
 		args = append(args, "--safe-links")
 	}
 	for _, pattern := range opts.excludes {
 		args = append(args, "--exclude="+pattern)
+	}
+	// After --exclude, since the first matching rule wins and headArgs include folders.
+	if !push {
+		args = append(args, headArgs...)
 	}
 	if opts.dryRun {
 		args = append(args, "--dry-run", "-v")
@@ -523,7 +548,7 @@ func run(cmd *cobra.Command, factory *app.Factory, push bool, args []string, opt
 		return err
 	}
 	if push {
-		warnSensitive(stderr, sensitiveFiles(dir, rels, opts))
+		warnSensitive(stderr, sensitiveFiles(resolved(dir), rels, opts))
 	}
 	if destructive {
 		local, remote := listPaths(dir, rels)

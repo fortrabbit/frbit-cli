@@ -125,11 +125,11 @@ func TestFilesPullBuildsRsyncArgs(t *testing.T) {
 		want []string
 	}{
 		{[]string{"files", "pull", "--environment", "en-abc123", "--confirm", "en-abc123"},
-			[]string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--exclude=/[hH][eE][aA][dD]", "--safe-links", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/", "./"}},
+			[]string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.[eE][nN][vV]", "--exclude=/.[eE][nN][vV].*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--safe-links", "--include=[hH][eE][aA][dD]/", "--exclude=[hH][eE][aA][dD]", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/", "./"}},
 		{[]string{"files", "pull", "web/uploads/", "--environment", "en-abc123", "--delete", "--confirm", "en-abc123"},
-			[]string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--safe-links", "--delete", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/web/uploads", "./web/"}},
+			[]string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--safe-links", "--include=[hH][eE][aA][dD]/", "--exclude=[hH][eE][aA][dD]", "--delete", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/web/uploads", "./web/"}},
 		{[]string{"files", "pull", "./storage", "--environment", "en-abc123", "--dry-run"},
-			[]string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--safe-links", "--dry-run", "-v", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/storage", "./"}},
+			[]string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--safe-links", "--include=[hH][eE][aA][dD]/", "--exclude=[hH][eE][aA][dD]", "--dry-run", "-v", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/storage", "./"}},
 	}
 	for _, c := range cases {
 		fake := &fakeRunner{}
@@ -147,7 +147,7 @@ func TestFilesPullBuildsRsyncArgs(t *testing.T) {
 
 func TestFilesRsyncArgs(t *testing.T) {
 	got := withoutToolArgs(rsyncArgs(true, "ssh -T", options{dryRun: true, delete: true, excludes: []string{"node_modules", "/vendor/"}}, ".", true, "a", "b"))
-	want := []string{"-az", "-e", "ssh -T", "--progress", "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--exclude=node_modules", "--exclude=/vendor/", "--dry-run", "-v", "--delete", "--", "a", "b"}
+	want := []string{"-az", "-e", "ssh -T", "--progress", "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.[eE][nN][vV]", "--exclude=/.[eE][nN][vV].*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--exclude=node_modules", "--exclude=/vendor/", "--dry-run", "-v", "--delete", "--", "a", "b"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rsyncArgs = %q", got)
 	}
@@ -162,7 +162,7 @@ func TestFilesRejectsParentPath(t *testing.T) {
 		`.\./x`: "backslash", `web\uploads`: "backslash",
 		".git/hooks": ": inside .git", "./.git": ": inside .git", ".fortrabbit": ": inside .fortrabbit", ".fortrabbit/environments.yml": ": inside .fortrabbit", ".ddev": ": inside .ddev", ".ddev/.downloads/db.sql.gz": ": inside .ddev", ".DDEV": ": inside .ddev", ".Git/hooks": ": inside .git",
 		"web/.git": ": inside .git", "web/.git/hooks": ": inside .git", "a/.DDEV/x": ": inside .ddev", "sites/.fortrabbit": ": inside .fortrabbit",
-		".env": ": matches /.env,", "./.env": ": matches /.env,", ".env.production": ": matches /.env.*", "web/en-abc123.sql.gz": ": matches en-*.sql.gz", "ba-abc123-files.zip": ": matches ba-*-files*", "storage/.frbit-tmp": ": matches .frbit-*",
+		".env": ": matches /.env,", "./.env": ": matches /.env,", ".env.production": ": matches /.env.*", ".ENV": ": matches /.env,", ".Env.local": ": matches /.env.*", "web/en-abc123.sql.gz": ": matches en-*.sql.gz", "ba-abc123-files.zip": ": matches ba-*-files*", "storage/.frbit-tmp": ": matches .frbit-*",
 	}
 	for path, want := range cases {
 		for _, command := range []string{"pull", "push"} {
@@ -210,7 +210,7 @@ func TestFilesPushWithoutTTYRequiresConfirm(t *testing.T) {
 	if _, _, err := execute(t, dir, invocation{runner: fake, args: []string{"files", "push", "--environment", "en-abc123", "--confirm", "en-abc123", "--delete"}}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--delete", "--", "./", "en-abc123@ssh.us-e1a.frbit.app:/data/www/"}
+	want := []string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.[eE][nN][vV]", "--exclude=/.[eE][nN][vV].*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--delete", "--", "./", "en-abc123@ssh.us-e1a.frbit.app:/data/www/"}
 	if len(fake.syncs) != 1 || !slices.Equal(withoutToolArgs(fake.syncs[0]), want) {
 		t.Fatalf("ran %q", fake.syncs)
 	}
@@ -333,7 +333,7 @@ func TestFilesPullDeleteRequiresConfirm(t *testing.T) {
 	if _, _, err := execute(t, dir, invocation{runner: fake, args: []string{"files", "pull", "--environment", "en-abc123", "--delete", "--confirm", "en-abc123"}}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--exclude=/[hH][eE][aA][dD]", "--safe-links", "--delete", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/", "./"}
+	want := []string{"-az", "-e", sshE, "--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.[eE][nN][vV]", "--exclude=/.[eE][nN][vV].*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*", "--safe-links", "--include=[hH][eE][aA][dD]/", "--exclude=[hH][eE][aA][dD]", "--delete", "--", "en-abc123@ssh.us-e1a.frbit.app:/data/www/", "./"}
 	if len(fake.syncs) != 1 || !slices.Equal(withoutToolArgs(fake.syncs[0]), want) {
 		t.Fatalf("ran %q", fake.syncs)
 	}
@@ -841,11 +841,17 @@ func TestFilesPullDeleteKeepsLocalRepository(t *testing.T) {
 }
 
 func TestFilesPullLeavesNoBareRepository(t *testing.T) {
-	for _, head := range []string{"HEAD", "head"} {
+	for _, head := range []string{"HEAD", "head", "web/HEAD", "web/uploads/Head"} {
 		remote, dir := t.TempDir(), t.TempDir()
-		writeFiles(t, remote, head, "config", "objects/x", "refs/x", "views/head/index.php")
-		if output, err := pull(t, remote, dir); err != nil {
-			t.Fatalf("%v\n%s", err, output)
+		writeFiles(t, remote, head, "config", "objects/x", "refs/x", "web/uploads/a.jpg", "views/head/index.php")
+		symlink(t, "x", filepath.Join(remote, "objects", "HEAD"))
+		for _, args := range [][]string{nil, {"web"}, {"web/uploads"}} {
+			if output, err := pull(t, remote, dir, args...); err != nil {
+				t.Fatalf("%v\n%s", err, output)
+			}
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "objects", "HEAD")); err == nil {
+			t.Error("HEAD symlink copied")
 		}
 		if _, err := os.Lstat(filepath.Join(dir, head)); err == nil {
 			t.Errorf("%s copied", head)
@@ -940,7 +946,7 @@ func present(dir string, names ...string) []string {
 }
 
 func TestFilesLeavesToolFilesOut(t *testing.T) {
-	tools := []string{".husky/pre-commit", ".vscode/tasks.json", ".VSCode2", ".idea/a", ".devcontainer/a", ".claude/settings.json", ".cursor/a", ".mcp.json", ".envrc", "mise.toml", ".mise.toml", ".DS_Store", "web/.vscode/a", "web/.DS_Store"}
+	tools := []string{".husky/pre-commit", ".vscode/tasks.json", ".VSCode2", ".idea/a", ".devcontainer/a", ".claude/settings.json", ".cursor/a", ".mcp.json", ".envrc", "mise.toml", ".mise.toml", ".devcontainer.json", "mise.local.toml", ".mise.local.toml", ".mise/config.toml", ".DS_Store", "web/.v\u017fcode/a", "web/.hu\u017f\u212ay/a", "web/mi\u017fe.toml", "web/x/.vscode/a", "web/.DS_Store"}
 	local := []string{"auth.json", ".npmrc", "public/hot", "bootstrap/cache/config.php"}
 	kept := []string{"index.php", ".VSCode2", "web/auth.json", "web/public/hot", "public/index.php", "bootstrap/cache/services.php"}
 	all := slices.Concat(tools, local, kept)
@@ -951,7 +957,7 @@ func TestFilesLeavesToolFilesOut(t *testing.T) {
 	}{
 		"pull":            {pull, nil, slices.Concat(kept, local)},
 		"push":            {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, nil, kept},
-		"push include":    {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"--include", ".vscode/", "--include", "auth.json"}, slices.Concat(kept, []string{".vscode/tasks.json", "web/.vscode/a", "auth.json"})},
+		"push include":    {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"--include", ".vscode/", "--include", "auth.json"}, slices.Concat(kept, []string{".vscode/tasks.json", "web/x/.vscode/a", "web/.v\u017fcode/a", "auth.json"})},
 		"push public":     {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"public"}, []string{"public/index.php"}},
 		"push public/hot": {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"public/hot"}, []string{"public/hot"}},
 		"push cache":      {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"bootstrap/cache"}, []string{"bootstrap/cache/services.php"}},
@@ -985,6 +991,7 @@ func TestFilesPullDeleteKeepsToolFiles(t *testing.T) {
 	if output, err := pull(t, remote, dir, "--delete"); err != nil {
 		t.Fatalf("%v\n%s", err, output)
 	}
+	// A .DS_Store is not copied, but does not keep its folder from being deleted.
 	if got := present(dir, ".vscode/tasks.json", "gone"); !slices.Equal(got, []string{".vscode/tasks.json"}) {
 		t.Errorf("left %q", got)
 	}
@@ -1026,5 +1033,26 @@ func TestFilesPushWarnsAboutDumpsAndKeys(t *testing.T) {
 	}
 	if got := run(append([]string{"pull"}, base...)...); got != "" {
 		t.Errorf("pull: %q", got)
+	}
+}
+
+func TestFilesPullKeepsLocalEnvInAnyCase(t *testing.T) {
+	remote, dir := t.TempDir(), t.TempDir()
+	writeFiles(t, remote, ".ENV", ".Env.local", "config/.env")
+	if output, err := pull(t, remote, dir); err != nil {
+		t.Fatalf("%v\n%s", err, output)
+	}
+	if got := present(dir, ".ENV", ".Env.local", "config/.env"); !slices.Equal(got, []string{"config/.env"}) {
+		t.Errorf("copied %q", got)
+	}
+}
+
+func TestFilesPushWarnsFromASymlinkedFolder(t *testing.T) {
+	dir, link := t.TempDir(), filepath.Join(t.TempDir(), "project")
+	writeFiles(t, dir, "dump.sql")
+	symlink(t, dir, link)
+	_, stderr, err := execute(t, link, invocation{runner: &fakeRunner{}, args: []string{"files", "push", "-e", "en-abc123", "--confirm", "en-abc123"}})
+	if err != nil || !strings.Contains(stderr, "dump.sql") {
+		t.Fatalf("%v, %q", err, stderr)
 	}
 }
