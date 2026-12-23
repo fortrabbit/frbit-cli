@@ -39,7 +39,7 @@ func NewCmdFiles(factory *app.Factory) *cobra.Command {
 }
 
 // sharedHelp ends the long help of pull and push.
-const sharedHelp = `Files named like the default outputs of db pull and backups download (en-*.sql.gz, ba-*-database*, ba-*-files*) and .frbit-* temp files are never copied or deleted, at any depth. Without a path, .git/, .fortrabbit/, .ddev/, .env and .env.* in the current folder and in /data/www/ are never copied or deleted either. A path into .git, .fortrabbit or .ddev at any depth, a .env or .env.* in the project folder itself, and a path named like the files above are skipped with a warning among several paths and fail alone; a .env in a subfolder, such as config/.env, syncs like any file.
+const sharedHelp = `.git, .fortrabbit and .ddev (in any letter case), files named like the default outputs of db pull and backups download (en-*.sql.gz, ba-*-database*, ba-*-files*) and .frbit-* temp files are never copied or deleted, at any depth. Without a path, .env and .env.* in the current folder and in /data/www/ are never copied or deleted either. A path into .git, .fortrabbit or .ddev at any depth, a .env or .env.* in the project folder itself, and a path named like the files above are skipped with a warning among several paths and fail alone; a .env in a subfolder, such as config/.env, syncs like any file.
 
 --exclude <pattern> leaves more files out, and can be repeated. It takes an rsync pattern: node_modules or uploads/cache match at the end of a path at any depth, and a leading / anchors a pattern at the top of the transfer, which is the project folder without a path and the parent of the synced folder with one (/vendor/ without a path, /uploads/cache/ for web/uploads). Excluded files are neither copied nor deleted.
 
@@ -61,6 +61,8 @@ func newCmdSync(factory *app.Factory, push bool) *cobra.Command {
 		Long: `Copy files from /data/www/ on an environment to the current folder with rsync over SSH, using your own SSH key.
 
 A path is relative to /data/www/ and to the current folder; without one, all of /data/www/ is synced into the current folder. A folder path syncs that folder onto the same-named local folder, so web/uploads syncs /data/www/web/uploads into ./web/uploads. Several paths sync in one run, one rsync call each; a path that does not exist on the environment fails after the others are copied. Absolute paths, .. and characters outside letters, digits and . _ - + @ / are refused.
+
+Symlinks that point outside the project folder, or with a path outside the parent of the synced folder, and all absolute ones are not copied; --dry-run lists them. A path whose local parent folder is a symlink out of the current folder is refused. Without a path, a HEAD in the top folder is not copied either.
 
 Files that changed are overwritten locally. --delete also removes local files that do not exist on the environment. Without a path, and with --delete, it asks you to type the environment ID on a terminal; without one, pass --confirm <environment>. --dry-run lists what would change and needs no confirmation.
 
@@ -121,13 +123,8 @@ func cleanPath(raw string) (string, error) {
 	}
 	clean := path.Clean("./" + raw)
 	// A repository, the link folder and the DDEV config are never a sync target, at any depth: files from an environment are untrusted, hooks would run locally, and .ddev holds local dumps.
-	for _, part := range strings.Split(clean, "/") {
-		// Compared case-insensitively, since .DDEV is the same folder on a case-insensitive file system.
-		for _, kept := range []string{".git", ".fortrabbit", ".ddev"} {
-			if strings.EqualFold(part, kept) {
-				return "", protectedError{raw, "inside " + kept}
-			}
-		}
+	if name := protectedName(clean); name != "" {
+		return "", protectedError{raw, "inside " + name}
 	}
 	// A path the excludes would skip copies nothing; the anchored ones (the root .env) only guard the top of the project.
 	base := path.Base(clean)
@@ -141,6 +138,45 @@ func cleanPath(raw string) (string, error) {
 		}
 	}
 	return clean, nil
+}
+
+// protectedName returns the repository, link or DDEV folder that path is or goes through, "" for none.
+func protectedName(path string) string {
+	for _, part := range strings.Split(path, "/") {
+		// Compared case-insensitively, since .DDEV is the same folder on a case-insensitive file system.
+		for _, name := range []string{".git", ".fortrabbit", ".ddev"} {
+			if strings.EqualFold(part, name) {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+// checkParent refuses a pull through a local symlink that leads out of dir or into a protected folder: rsync follows it and would write there.
+func checkParent(dir, rel string) error {
+	root := resolved(dir)
+	for parent := path.Dir(rel); parent != "."; parent = path.Dir(parent) {
+		local := filepath.Join(root, filepath.FromSlash(parent))
+		if _, err := os.Lstat(local); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		real, err := filepath.EvalSymlinks(local)
+		if err != nil {
+			return fmt.Errorf("the local folder %s cannot be resolved, so %s is not pulled: %w", parent, rel, err)
+		}
+		inside, err := filepath.Rel(root, real)
+		if err != nil || !filepath.IsLocal(inside) {
+			return fmt.Errorf("the local folder %s leads to %s, outside the current folder; replace the symlink with a folder to pull %s", parent, real, rel)
+		}
+		if name := protectedName(filepath.ToSlash(inside)); name != "" {
+			return fmt.Errorf("the local folder %s leads to %s, inside %s, which frbit files never syncs", parent, real, name)
+		}
+		return nil
+	}
+	return nil
 }
 
 // protectedError marks a path that is valid but never synced, so it is skipped rather than failing the run.
@@ -217,11 +253,14 @@ func cleanPaths(args []string, stderr io.Writer) ([]string, error) {
 	return kept, nil
 }
 
-// excludes keep the repository, its link file, the local DDEV config and local secrets (top level only) and dumps, backups and temp files (any depth) out of a sync and a --delete.
-var excludes = []string{"--exclude=/.git/", "--exclude=/.fortrabbit/", "--exclude=/.ddev/", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*"}
+// excludes keep local secrets (top level only) and the repository, its link file, the local DDEV config, dumps, backups and temp files (any depth) out of a sync and a --delete. A trailing slash would let a file or symlink of that name through.
+var excludes = []string{"--exclude=.[gG][iI][tT]", "--exclude=.[fF][oO][rR][tT][rR][aA][bB][bB][iI][tT]", "--exclude=.[dD][dD][eE][vV]", "--exclude=/.env", "--exclude=/.env.*", "--exclude=.frbit-*", "--exclude=en-*.sql.gz", "--exclude=ba-*-database*", "--exclude=ba-*-files*"}
+
+// excludeHead keeps a whole-folder pull from turning the project folder into a bare Git repository, whose config can run commands.
+const excludeHead = "--exclude=/[hH][eE][aA][dD]"
 
 // rsyncArgs builds the rsync arguments, with --progress on a terminal and the anchored excludes only for a whole-folder sync, since with a path they match nothing but the path itself.
-func rsyncArgs(interactive bool, rsh string, dryRun, del, whole bool, extra []string, src, dst string) []string {
+func rsyncArgs(interactive bool, rsh string, dryRun, del, whole, push bool, extra []string, src, dst string) []string {
 	args := []string{"-az", "-e", rsh}
 	if interactive {
 		args = append(args, "--progress")
@@ -230,6 +269,13 @@ func rsyncArgs(interactive bool, rsh string, dryRun, del, whole bool, extra []st
 		if whole || !strings.HasPrefix(pattern, "--exclude=/") {
 			args = append(args, pattern)
 		}
+	}
+	if !push {
+		if whole {
+			args = append(args, excludeHead)
+		}
+		// A copied symlink out of the tree would redirect a later pull to a folder outside the project.
+		args = append(args, "--safe-links")
 	}
 	for _, pattern := range extra {
 		args = append(args, "--exclude="+pattern)
@@ -286,6 +332,13 @@ func run(cmd *cobra.Command, factory *app.Factory, push bool, args []string, opt
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
+	}
+	if !push {
+		for _, rel := range rels {
+			if err := checkParent(dir, rel); err != nil {
+				return err
+			}
+		}
 	}
 	if whole || opts.delete {
 		if err := checkRoot(ctx, dir); err != nil {
@@ -385,7 +438,7 @@ func run(cmd *cobra.Command, factory *app.Factory, push bool, args []string, opt
 		}
 		src, dst := endpoints(target, rel, push)
 		tail := sshexec.NewTail(stderr)
-		err := runner.Run(ctx, "rsync", rsyncArgs(interactive, rsh, opts.dryRun, opts.delete, whole, opts.excludes, src, dst), stdin, cmd.OutOrStdout(), tail)
+		err := runner.Run(ctx, "rsync", rsyncArgs(interactive, rsh, opts.dryRun, opts.delete, whole, push, opts.excludes, src, dst), stdin, cmd.OutOrStdout(), tail)
 		if err != nil {
 			undo()
 		}
