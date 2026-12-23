@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fortrabbit/frbit-cli/internal/cmdutil"
+
 	"github.com/fortrabbit/frbit-cli/internal/agentmcp"
 	"github.com/fortrabbit/frbit-cli/internal/app"
 	"github.com/fortrabbit/frbit-cli/internal/iostreams"
@@ -39,7 +41,7 @@ func TestInstallReportsChangesAndOAuthHint(t *testing.T) {
 			t.Fatalf("output %q does not contain %q", output, expected)
 		}
 	}
-	if got := runner.calls[len(runner.calls)-1]; !strings.Contains(got, "--oauth-client-id "+agentmcp.CodexClientID) {
+	if got := runner.calls[len(runner.calls)-1]; got != "codex mcp add fortrabbit --url "+agentmcp.ServerURL {
 		t.Fatalf("add call = %q", got)
 	}
 }
@@ -72,7 +74,7 @@ func executeMCP(t *testing.T, runner agentmcp.Runner, input *strings.Reader, arg
 	command.SetOut(output)
 	command.SetErr(output)
 	command.SetArgs(arguments)
-	if err := command.Execute(); err != nil {
+	if err := command.Execute(); err != nil && !errors.Is(err, cmdutil.ErrAborted) {
 		t.Fatalf("frbit mcp %s: %v", strings.Join(arguments, " "), err)
 	}
 	return output.String()

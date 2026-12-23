@@ -3,7 +3,7 @@
 `frbit` is the command-line interface for the fortrabbit public API.
 
 For installation, authentication, automation, and the complete command reference,
-see the [installation guide](https://docs.fortrabbit.com/platform/automation/cli)
+see the [installation guide](https://docs.fortrabbit.com/platform/automation/cli/install)
 and [CLI documentation](docs/cli.md).
 
 ## Install
@@ -13,21 +13,32 @@ curl -fsSL https://github.com/fortrabbit/frbit-cli/releases/latest/download/inst
 ```
 
 You can also install with Homebrew, npm, or a GitHub release archive. See the
-[installation guide](https://docs.fortrabbit.com/platform/automation/cli) for every
+[installation guide](https://docs.fortrabbit.com/platform/automation/cli/install) for every
 supported method.
 
 ## Authenticate
 
-Create a personal API token in the fortrabbit dashboard, then store it in your
-operating-system credential store:
+Sign in through the browser and store the credential in your operating-system
+credential store:
 
 ```sh
 frbit auth login
 ```
 
-Interactive login prints the token creation URL and tries to open it in your
-default browser. Use `frbit auth login --no-browser` to keep the flow entirely
-in the terminal.
+The command prints the sign-in URL and a code, opens the URL in your default browser,
+and waits up to 15 minutes. Type the code on the consent page. Without an account,
+the same page signs you up. Use `--no-browser` to only print the URL, and `--json`
+for machine-readable output: `{"url": …, "confirmation_code": …, "status": "waiting"}` at once, then `{"status": "signed_in", "next": …}`.
+The credential refreshes itself; `frbit auth status` shows its expiry and the next
+setup step.
+
+`--name "<name>"` suggests the name for a new account (1 to 100 characters).
+
+In CI or without a browser, store a personal API token from standard input:
+
+```sh
+printf '%s' "$TOKEN" | frbit auth login --token-stdin
+```
 
 Or supply it for one command or an automated job:
 
@@ -49,6 +60,7 @@ frbit environments restart en-a1b2c3
 frbit environments deploy en-a1b2c3
 frbit deployments logs dp-a1b2c3
 frbit auth status
+frbit doctor
 ```
 
 The CLI can also set up fortrabbit for coding agents. See the
@@ -77,19 +89,18 @@ just test
 
 ## Uninstall
 
-Sign out first, then remove the binary with the counterpart of the install
-method:
+One command removes the agent setup, the Claude Code plugin, the sign-in, the
+config and cache folders and the binary. It lists everything and asks first:
 
 ```sh
-frbit auth logout                       # repeat with --profile per profile
-rm "$(command -v frbit)"                # install script or release archive
-brew uninstall frbit                    # Homebrew
-npm uninstall --global @fortrabbit/cli  # npm
+frbit uninstall
 ```
 
-`frbit mcp remove` and `frbit skills remove` undo `frbit setup agent`. The
-[uninstall guide](https://docs.fortrabbit.com/platform/automation/cli#uninstall)
-covers the config and cache files that stay behind.
+A Homebrew or npm install is removed through `brew` or `npm`. On Windows the
+running binary cannot delete itself; the command names the file to delete.
+Other profiles than the selected one: `frbit auth logout --profile <name>`
+first. To keep the CLI and only undo `frbit setup agent`, run
+`frbit setup agent --remove`.
 
 ## Development
 
@@ -110,6 +121,9 @@ just build
 ./frbit
 ```
 
+Command names, flags and messages use the terms of the
+[glossary](https://docs.fortrabbit.com/platform/objects/glossary), never a word from an "Also called" line as a name for that concept.
+
 ### Target a development API
 
 The default API host is `https://api.fortrabbit.com`. For a single command, use
@@ -128,12 +142,11 @@ To persist a host and token in your local CLI configuration and operating-system
 keychain, log in against that host:
 
 ```sh
-FRBIT_DASHBOARD_URL=http://localhost:3001 \
-  just run --host http://localhost:8085 auth login
+just run --host http://localhost:8085 auth login
 ```
 
-`FRBIT_DASHBOARD_URL` controls the dashboard origin used for the token creation
-link during interactive login.
+After the browser sign-in, the CLI shows the dashboard that the host names in its
+sign-in metadata, so a local FRAPI sends you to the local dashboard.
 
 Host resolution is: `--host`, `FRBIT_HOST`, saved host, then the production
 default. The CLI warns before it sends credentials to a non-default host; only

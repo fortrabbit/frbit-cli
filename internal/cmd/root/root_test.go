@@ -4,17 +4,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/fortrabbit/frbit-cli/internal/cmdutil"
+	"time"
 
 	"github.com/fortrabbit/frbit-cli/internal/app"
 	"github.com/fortrabbit/frbit-cli/internal/config"
+	"github.com/fortrabbit/frbit-cli/internal/credentials"
 	"github.com/fortrabbit/frbit-cli/internal/iostreams"
+	"github.com/zalando/go-keyring"
 )
 
 type memoryConfigStore struct {
@@ -28,17 +37,17 @@ func (s *memoryConfigStore) Save(value config.Config) error {
 }
 
 type memoryCredentialStore struct {
-	tokens map[string]string
+	tokens map[string]credentials.Credential
 }
 
-func (s *memoryCredentialStore) Get(profile string) (string, error) {
+func (s *memoryCredentialStore) Get(profile string) (credentials.Credential, error) {
 	token, ok := s.tokens[profile]
 	if !ok {
-		return "", fmt.Errorf("credential not found")
+		return credentials.Credential{}, credentials.ErrNotFound
 	}
 	return token, nil
 }
-func (s *memoryCredentialStore) Set(profile string, token string) error {
+func (s *memoryCredentialStore) Set(profile string, token credentials.Credential) error {
 	s.tokens[profile] = token
 	return nil
 }
@@ -129,6 +138,8 @@ func TestPublicReadCommandsUseExpectedEndpoints(t *testing.T) {
 				t.Fatalf("environment filter = %#v", got)
 			}
 			_, _ = writer.Write([]byte(`[{"publicId":"en-abc123","name":"production","softwareVersion":"12"}]`))
+		case "/v1/apps":
+			_, _ = writer.Write([]byte(`[]`))
 		case "/v1/people/pn-abc123":
 			_, _ = writer.Write([]byte(`{"publicId":"pn-abc123","name":"Ada","email":"ada@example.test","type":"developer"}`))
 		case "/v1/deployments/dp-abc123/logs":
@@ -158,20 +169,50 @@ func TestPublicReadCommandsUseExpectedEndpoints(t *testing.T) {
 	}
 }
 
-func TestDomainsListRendersEnvironmentRelationship(t *testing.T) {
-	output := executeResourceList(t, "/v1/domains", `[{"publicId":"do-abc123","name":"example.test","type":"apex","environment":"en-abc123","isMain":true}]`, "domains")
-	assertTableColumns(t, output, "ID", "NAME", "TYPE", "ENVIRONMENT", "MAIN", "UPDATED")
-	for _, expected := range []string{"do-abc123", "example.test", "en-abc123"} {
-		if !strings.Contains(output, expected) {
-			t.Fatalf("output %q does not contain %q", output, expected)
+func TestDeploymentsListSendsPageAndEnvironmentFilter(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/v1/deployments" {
+			t.Fatalf("path = %q", request.URL.Path)
+		}
+		if got := request.URL.Query().Get("environment"); got != "en-abc123" {
+			t.Fatalf("environment = %q", got)
+		}
+		if got := request.URL.Query().Get("page"); got != "2" {
+			t.Fatalf("page = %q", got)
+		}
+		_, _ = writer.Write([]byte(`{"member":[{"publicId":"dp-abc123","environment":"en-abc123","createdAt":"2026-10-30T10:00:00+00:00"}],"totalItems":31}`))
+	}))
+	defer server.Close()
+
+	output := &bytes.Buffer{}
+	factory := testFactory(output)
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	command := NewCmdRoot(factory)
+	command.SetArgs([]string{"--host", server.URL, "deployments", "list", "--environment", "en-abc123", "--page", "2"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"CREATED", "dp-abc123", "Total: 31 deployments"} {
+		if !strings.Contains(output.String(), expected) {
+			t.Fatalf("output %q does not contain %q", output.String(), expected)
 		}
 	}
 }
 
-func TestEnvironmentsListRendersTable(t *testing.T) {
-	output := executeResourceList(t, "/v1/environments", `[{"publicId":"en-abc123","name":"production","softwareVersion":"12","updatedAt":"2026-01-02T00:00:00Z"}]`, "environments")
-	assertTableColumns(t, output, "ID", "NAME", "SOFTWARE", "UPDATED")
-	for _, expected := range []string{"en-abc123", "production", "12"} {
+func TestDeploymentsListRejectsAnEmptyEnvironment(t *testing.T) {
+	output := &bytes.Buffer{}
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	command := NewCmdRoot(testFactory(output))
+	command.SetArgs([]string{"--host", "http://127.0.0.1:1", "deployments", "list", "--environment", ""})
+	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "--environment must not be empty") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestDomainsListRendersEnvironmentRelationship(t *testing.T) {
+	output := executeResourceList(t, "/v1/domains", `[{"publicId":"do-abc123","name":"example.test","type":"apex","environment":"en-abc123","isMain":true}]`, "domains")
+	assertTableColumns(t, output, "ID", "NAME", "TYPE", "ENVIRONMENT", "MAIN", "UPDATED")
+	for _, expected := range []string{"do-abc123", "example.test", "en-abc123"} {
 		if !strings.Contains(output, expected) {
 			t.Fatalf("output %q does not contain %q", output, expected)
 		}
@@ -279,6 +320,8 @@ func TestRootRegistersPublicWriteCommands(t *testing.T) {
 		{"domains", "delete"},
 		{"teams", "delete"},
 		{"payment-methods", "delete"},
+		{"ssh-keys", "add"},
+		{"ssh-keys", "delete"},
 	} {
 		found, remaining, err := command.Find(arguments)
 		if err != nil {
@@ -328,9 +371,11 @@ func TestDeleteCommandsUseExpectedEndpoints(t *testing.T) {
 			}))
 			defer server.Close()
 
-			output := &bytes.Buffer{}
+			output, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 			t.Setenv("FRBIT_TOKEN", "test-token")
-			command := NewCmdRoot(testFactory(output))
+			factory := testFactory(output)
+			factory.IOStreams.ErrOut = stderr
+			command := NewCmdRoot(factory)
 			command.SetArgs([]string{"--host", server.URL, test.resource, "delete", test.publicID, "--confirm", test.publicID})
 			if err := command.Execute(); err != nil {
 				t.Fatal(err)
@@ -338,10 +383,13 @@ func TestDeleteCommandsUseExpectedEndpoints(t *testing.T) {
 			if requests != 2 {
 				t.Fatalf("requests = %d, want GET followed by DELETE", requests)
 			}
-			for _, expected := range []string{test.name, test.publicID, test.warning, "This cannot be undone.", "Deleted"} {
-				if !strings.Contains(output.String(), expected) {
-					t.Fatalf("output %q does not contain %q", output.String(), expected)
+			for _, expected := range []string{test.name, test.publicID, test.warning, "This cannot be undone."} {
+				if !strings.Contains(stderr.String(), expected) {
+					t.Fatalf("stderr %q does not contain %q", stderr.String(), expected)
 				}
+			}
+			if !strings.Contains(output.String(), "Deleted") || strings.Contains(output.String(), "This cannot be undone.") {
+				t.Fatalf("output %q", output.String())
 			}
 		})
 	}
@@ -358,18 +406,19 @@ func TestDeleteAbortsWhenInteractiveConfirmationDoesNotMatch(t *testing.T) {
 	}))
 	defer server.Close()
 
-	output := &bytes.Buffer{}
+	output, stderr := &bytes.Buffer{}, &bytes.Buffer{}
 	factory := testFactory(output)
+	factory.IOStreams.ErrOut = stderr
 	factory.IOStreams.In = strings.NewReader("ap-wrong1\n")
 	factory.IOStreams.IsTTY = true
 	t.Setenv("FRBIT_TOKEN", "test-token")
 	command := NewCmdRoot(factory)
 	command.SetArgs([]string{"--host", server.URL, "apps", "delete", "ap-abc123"})
-	if err := command.Execute(); err != nil {
+	if err := command.Execute(); !errors.Is(err, cmdutil.ErrAborted) {
 		t.Fatal(err)
 	}
-	if requests != 1 || !strings.Contains(output.String(), "Type ap-abc123 to confirm:") || !strings.Contains(output.String(), "Aborted.") {
-		t.Fatalf("requests = %d, output = %q", requests, output.String())
+	if requests != 1 || output.Len() != 0 || !strings.Contains(stderr.String(), "Type ap-abc123 to confirm:") || !strings.Contains(stderr.String(), "Aborted.") {
+		t.Fatalf("requests = %d, output = %q, stderr = %q", requests, output.String(), stderr.String())
 	}
 }
 
@@ -395,7 +444,7 @@ func TestDeleteRequiresConfirmationInNonInteractiveUse(t *testing.T) {
 
 func TestAppWriteCommandsSendExpectedPayloads(t *testing.T) {
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
 		requests++
 		var body map[string]any
 		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
@@ -448,7 +497,7 @@ func TestAppWriteCommandsSendExpectedPayloads(t *testing.T) {
 
 func TestEnvironmentWriteCommandsUseExpectedEndpoints(t *testing.T) {
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
 		requests++
 		switch requests {
 		case 1:
@@ -530,8 +579,8 @@ func TestEnvironmentWriteCommandsUseExpectedEndpoints(t *testing.T) {
 }
 
 func TestCreateReadsCompleteJSONPayloadFromStdin(t *testing.T) {
-	const payload = `{"name":"store","region":"eu-w1a","teamId":null,"softwarePresetName":"general-php","initialEnvironment":{"components":{"php":"sm"}},"paymentMethodId":null}`
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	const payload = `{"name":"store","region":"eu-w1a","teamId":null,"softwareTemplateName":"general-php","initialEnvironment":{"components":{"php":"sm"}},"paymentMethodId":null}`
+	server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
 		body := &bytes.Buffer{}
 		_, _ = body.ReadFrom(request.Body)
 		if body.String() != payload {
@@ -659,10 +708,758 @@ func testFactory(output *bytes.Buffer) *app.Factory {
 	return &app.Factory{
 		IOStreams:       iostreams.IOStreams{In: strings.NewReader(""), Out: output, ErrOut: &bytes.Buffer{}, IsTTY: false},
 		ConfigStore:     &memoryConfigStore{},
-		CredentialStore: &memoryCredentialStore{tokens: map[string]string{}},
+		CredentialStore: &memoryCredentialStore{tokens: map[string]credentials.Credential{}},
 		HTTPClient:      &http.Client{},
 		Version:         "test",
 		Commit:          "test",
 		Date:            "test",
+	}
+}
+
+func youServer(t *testing.T, bearer string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer "+bearer {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch request.URL.Path {
+		case "/v1/apps":
+			_, _ = writer.Write([]byte(`[]`))
+		case "/v1/you":
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","email":"ada@example.com","next":{"step":"ready","instruction":"Nothing open: create an app or deploy.","url":null},"optional":[{"step":"install_git_app","done":false,"instruction":"Install the fortrabbit GitHub App to deploy from a repository.","url":null}]}`))
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestLegacyKeychainTokenStillAuthenticates(t *testing.T) {
+	keyring.MockInit()
+	if err := keyring.Set("frbit-cli", app.DefaultProfile, "frbit-at-legacy"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FRBIT_TOKEN", "")
+	server := youServer(t, "frbit-at-legacy")
+	output := &bytes.Buffer{}
+	factory := testFactory(output)
+	factory.CredentialStore = credentials.KeyringStore{}
+
+	for _, args := range [][]string{{"apps", "list"}, {"auth", "status"}} {
+		command := NewCmdRoot(factory)
+		command.SetArgs(append([]string{"--host", server.URL}, args...))
+		if err := command.Execute(); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	for _, expected := range []string{"Credential: API token", "Account: ada@example.com", "Optional: Install the fortrabbit GitHub App to deploy from a repository.\n  frbit git install\n"} {
+		if !strings.Contains(output.String(), expected) {
+			t.Fatalf("output %q does not contain %q", output.String(), expected)
+		}
+	}
+}
+
+func TestAuthStatusJSONReportsOAuthCredential(t *testing.T) {
+	t.Setenv("FRBIT_TOKEN", "")
+	server := youServer(t, "frbit-mcp-at-1")
+	output := &bytes.Buffer{}
+	factory := testFactory(output)
+	expiresAt := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	factory.CredentialStore = &memoryCredentialStore{tokens: map[string]credentials.Credential{
+		app.DefaultProfile: {Kind: credentials.KindOAuth, AccessToken: "frbit-mcp-at-1", RefreshToken: "frbit-mcp-rt-1", ExpiresAt: expiresAt, Issuer: server.URL},
+	}}
+	factory.CredentialLockPath = filepath.Join(t.TempDir(), "credentials.lock")
+
+	command := NewCmdRoot(factory)
+	command.SetArgs([]string{"--host", server.URL, "auth", "status", "--json"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var status struct {
+		Status, Profile, Host, Kind string
+		ExpiresAt                   time.Time
+		Next                        struct{ Step string }
+	}
+	if err := json.Unmarshal(output.Bytes(), &status); err != nil {
+		t.Fatalf("decode %q: %v", output.String(), err)
+	}
+	if status.Status != "signed_in" || status.Profile != app.DefaultProfile || status.Host != server.URL || status.Kind != credentials.KindOAuth || !status.ExpiresAt.Equal(expiresAt) || status.Next.Step != "ready" {
+		t.Fatalf("status = %#v", status)
+	}
+}
+
+func TestOAuthCredentialIsNotSentToAnotherHost(t *testing.T) {
+	t.Setenv("FRBIT_TOKEN", "")
+	called := false
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		called = true
+		writer.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	output := &bytes.Buffer{}
+	factory := testFactory(output)
+	factory.CredentialStore = &memoryCredentialStore{tokens: map[string]credentials.Credential{
+		app.DefaultProfile: {Kind: credentials.KindOAuth, AccessToken: "frbit-mcp-at-1", RefreshToken: "frbit-mcp-rt-1", ExpiresAt: time.Now().Add(-time.Minute), Issuer: "https://api.fortrabbit.com"},
+	}}
+	factory.CredentialLockPath = filepath.Join(t.TempDir(), "credentials.lock")
+
+	for _, args := range [][]string{{"apps", "list"}, {"auth", "status"}} {
+		command := NewCmdRoot(factory)
+		command.SetArgs(append([]string{"--host", server.URL}, args...))
+		err := command.Execute()
+		if err == nil || !strings.Contains(err.Error(), "run `frbit auth login` for that host") {
+			t.Fatalf("%v error = %v", args, err)
+		}
+	}
+	if called {
+		t.Fatal("the OAuth credential was sent to a host other than its issuer")
+	}
+}
+
+func TestAuthStatusJSONReportsSignedOut(t *testing.T) {
+	t.Setenv("FRBIT_TOKEN", "")
+	output := &bytes.Buffer{}
+	command := NewCmdRoot(testFactory(output))
+	command.SetArgs([]string{"--host", "https://api.fortrabbit.com", "auth", "status", "--json"})
+	if err := command.Execute(); err != nil {
+		t.Fatalf("status error = %v", err)
+	}
+	if strings.TrimSpace(output.String()) != `{"status":"signed_out"}` {
+		t.Fatalf("output = %q", output.String())
+	}
+}
+
+func TestAuthStatusJSONReportsErrors(t *testing.T) {
+	t.Setenv("FRBIT_TOKEN", "frbit-at-revoked")
+	server := youServer(t, "frbit-at-valid")
+	output := &bytes.Buffer{}
+	command := NewCmdRoot(testFactory(output))
+	command.SetArgs([]string{"--host", server.URL, "auth", "status", "--json"})
+	err := command.Execute()
+	if err == nil {
+		t.Fatal("status succeeded with a rejected token")
+	}
+	var line struct{ Status, Error string }
+	if decodeErr := json.Unmarshal(output.Bytes(), &line); decodeErr != nil || line.Status != "error" || line.Error != err.Error() {
+		t.Fatalf("output = %q (%v)", output.String(), decodeErr)
+	}
+}
+
+func TestCreateCommandsLeaveCloudDomainToTheAPIUnlessOptedOut(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		args     []string
+		optedOut bool
+	}{
+		{name: "environment derives", args: []string{"environments", "create", "--app", "ap-abc123", "--name", "staging"}},
+		{name: "environment opts out", args: []string{"environments", "create", "--app", "ap-abc123", "--name", "staging", "--no-cloud-domain"}, optedOut: true},
+		{name: "app derives", args: []string{"apps", "create", "--name", "store", "--region", "eu-w1a", "--component", "php=sm"}},
+		{name: "app opts out", args: []string{"apps", "create", "--name", "store", "--region", "eu-w1a", "--no-cloud-domain"}, optedOut: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+					t.Fatal(err)
+				}
+				fields := body
+				if initial, ok := body["initialEnvironment"].(map[string]any); ok {
+					fields = initial
+				}
+				cloudDomain, sent := fields["cloudDomain"]
+				if sent != test.optedOut || cloudDomain != nil {
+					t.Fatalf("cloudDomain sent = %v with value %#v, want sent = %v with null", sent, cloudDomain, test.optedOut)
+				}
+				writer.WriteHeader(http.StatusCreated)
+				_, _ = writer.Write([]byte(`{"publicId":"en-abc123","name":"staging"}`))
+			}))
+			defer server.Close()
+
+			t.Setenv("FRBIT_TOKEN", "test-token")
+			command := NewCmdRoot(testFactory(&bytes.Buffer{}))
+			command.SetArgs(append([]string{"--host", server.URL}, test.args...))
+			if err := command.Execute(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+type dryRunCall struct {
+	method, path, idempotencyKey string
+	dryRun                       bool
+}
+
+func billingServer(t *testing.T, pricing string, calls *[]dryRunCall) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet && request.URL.Path == "/v1/you" {
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","gitAppInstalled":true}`))
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(request.Body).Decode(&body)
+		dryRun, _ := body["dryRun"].(bool)
+		*calls = append(*calls, dryRunCall{request.Method, request.URL.Path, request.Header.Get("Idempotency-Key"), dryRun})
+		if dryRun {
+			_, _ = writer.Write([]byte(pricing))
+			return
+		}
+		writer.WriteHeader(http.StatusCreated)
+		_, _ = writer.Write([]byte(`{"publicId":"ap-abc123","name":"store"}`))
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+const billedPricing = `{"pricing":{"monthlyPriceInCents":2400,"currency":"EUR","billed":true,"trialEndsAt":null,"components":[{"slug":"php","size":"sm","priceInCents":1200},{"slug":"storage","size":"xs","priceInCents":1200}]}}`
+
+func runAppsCreate(t *testing.T, server *httptest.Server, tty bool, input string, extra ...string) (*bytes.Buffer, error) {
+	t.Helper()
+	output := &bytes.Buffer{}
+	factory := testFactory(output)
+	errOut := &bytes.Buffer{}
+	factory.IOStreams.ErrOut = errOut
+	factory.IOStreams.IsTTY = tty
+	factory.IOStreams.In = strings.NewReader(input)
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	command := NewCmdRoot(factory)
+	command.SetOut(output)
+	command.SetErr(errOut)
+	command.SetArgs(append([]string{"--host", server.URL, "apps", "create", "--name", "store", "--region", "eu-w1a"}, extra...))
+	err := command.Execute()
+	return errOut, err
+}
+
+func TestAppsCreateShowsPriceAndAsks(t *testing.T) {
+	var calls []dryRunCall
+	server := billingServer(t, billedPricing, &calls)
+	errOut, err := runAppsCreate(t, server, true, "y\n", "--payment-method", "pm-abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Monthly price: 24.00 EUR", "pm-abc123", "Create and start billing? [y/N]"} {
+		if !strings.Contains(errOut.String(), want) {
+			t.Errorf("stderr = %q, missing %q", errOut.String(), want)
+		}
+	}
+	if len(calls) != 2 || !calls[0].dryRun || calls[1].dryRun {
+		t.Fatalf("calls = %#v", calls)
+	}
+
+	calls = nil
+	if _, err := runAppsCreate(t, server, true, "n\n"); !errors.Is(err, cmdutil.ErrAborted) {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || !calls[0].dryRun {
+		t.Fatalf("declined: calls = %#v", calls)
+	}
+}
+
+func TestAppsCreateWithoutTTYRequiresYes(t *testing.T) {
+	var calls []dryRunCall
+	server := billingServer(t, billedPricing, &calls)
+	_, err := runAppsCreate(t, server, false, "")
+	if err == nil || !strings.Contains(err.Error(), "billed change needs --yes") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(calls) != 1 || !calls[0].dryRun {
+		t.Fatalf("calls = %#v", calls)
+	}
+
+	calls = nil
+	if _, err := runAppsCreate(t, server, false, "", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[1].dryRun {
+		t.Fatalf("calls = %#v", calls)
+	}
+}
+
+func TestAppsCreateTrialSkipsQuestion(t *testing.T) {
+	var calls []dryRunCall
+	server := billingServer(t, `{"pricing":{"monthlyPriceInCents":0,"currency":"EUR","billed":false,"trialEndsAt":"2026-11-14T10:30:00+00:00","components":[]}}`, &calls)
+	if _, err := runAppsCreate(t, server, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[1].dryRun {
+		t.Fatalf("calls = %#v", calls)
+	}
+}
+
+func TestDryRunSendsNoIdempotencyKey(t *testing.T) {
+	var calls []dryRunCall
+	server := billingServer(t, billedPricing, &calls)
+	if _, err := runAppsCreate(t, server, false, "", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if calls[0].idempotencyKey != "" {
+		t.Fatalf("dry run sent Idempotency-Key %q", calls[0].idempotencyKey)
+	}
+	if calls[1].idempotencyKey == "" {
+		t.Fatal("real create sent no Idempotency-Key")
+	}
+}
+
+// answerDryRun serves create dry runs with a trial price and passes everything else to next.
+func answerDryRun(next http.HandlerFunc) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet && request.URL.Path == "/v1/you" {
+			_, _ = writer.Write([]byte(`{"publicId":"pe-abc123","gitAppInstalled":true}`))
+			return
+		}
+		raw, _ := io.ReadAll(request.Body)
+		var body map[string]any
+		_ = json.Unmarshal(raw, &body)
+		if dryRun, _ := body["dryRun"].(bool); dryRun {
+			_, _ = writer.Write([]byte(`{"pricing":{"monthlyPriceInCents":0,"currency":"EUR","billed":false,"trialEndsAt":null,"components":[]}}`))
+			return
+		}
+		request.Body = io.NopCloser(bytes.NewReader(raw))
+		next(writer, request)
+	}
+}
+
+func TestAppsCreateRefusesWithoutPrice(t *testing.T) {
+	for name, pricing := range map[string]string{
+		"empty":       `{}`,
+		"non-numeric": `{"pricing":{"monthlyPriceInCents":"24","currency":"EUR","billed":true}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls []dryRunCall
+			server := billingServer(t, pricing, &calls)
+			_, err := runAppsCreate(t, server, false, "", "--yes")
+			if err == nil || !strings.Contains(err.Error(), "dry run returned no price; refusing to continue") {
+				t.Fatalf("err = %v", err)
+			}
+			if len(calls) != 1 || !calls[0].dryRun {
+				t.Fatalf("calls = %#v", calls)
+			}
+		})
+	}
+}
+
+func TestAppsCreateUnbilledPriceDependsOnTrial(t *testing.T) {
+	var calls []dryRunCall
+	trial := billingServer(t, `{"pricing":{"monthlyPriceInCents":2400,"currency":"EUR","billed":false,"trialEndsAt":"2026-11-14T10:30:00+00:00","components":[]}}`, &calls)
+	if _, err := runAppsCreate(t, trial, false, ""); err != nil {
+		t.Fatalf("trial: %v", err)
+	}
+	if len(calls) != 2 || calls[1].dryRun {
+		t.Fatalf("trial calls = %#v", calls)
+	}
+
+	calls = nil
+	noTrial := billingServer(t, `{"pricing":{"monthlyPriceInCents":2400,"currency":"EUR","billed":false,"trialEndsAt":null,"components":[]}}`, &calls)
+	_, err := runAppsCreate(t, noTrial, false, "")
+	if err == nil || !strings.Contains(err.Error(), "billed change needs --yes") {
+		t.Fatalf("no trial: err = %v", err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("no trial calls = %#v", calls)
+	}
+}
+
+func TestAppsCreateJSONKeepsStdoutForTheResponse(t *testing.T) {
+	var calls []dryRunCall
+	server := billingServer(t, billedPricing, &calls)
+	output := &bytes.Buffer{}
+	errOut := &bytes.Buffer{}
+	factory := testFactory(output)
+	factory.IOStreams.ErrOut = errOut
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	command := NewCmdRoot(factory)
+	command.SetOut(output)
+	command.SetErr(errOut)
+	command.SetArgs([]string{"--host", server.URL, "apps", "create", "--name", "store", "--region", "eu-w1a", "--yes", "--json"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(output.String()); got != `{"publicId":"ap-abc123","name":"store"}` {
+		t.Fatalf("stdout = %q", got)
+	}
+	if !strings.Contains(errOut.String(), "Monthly price: 24.00 EUR") {
+		t.Fatalf("stderr = %q", errOut.String())
+	}
+}
+
+func runEnvironmentsUpdate(t *testing.T, args ...string) map[string]any {
+	t.Helper()
+	var got map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPatch || request.URL.Path != "/v1/environments/en-abc123" {
+			t.Fatalf("request = %s %s", request.Method, request.URL.Path)
+		}
+		if err := json.NewDecoder(request.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = writer.Write([]byte(`{"publicId":"en-abc123","rootPath":"public","deployment":{"strategy":"replace","trigger":"push","cachedDirectories":["vendor"],"managedByDeployFile":false}}`))
+	}))
+	defer server.Close()
+	output := &bytes.Buffer{}
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	command := NewCmdRoot(testFactory(output))
+	command.SetArgs(append([]string{"--host", server.URL, "environments", "update", "en-abc123"}, args...))
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"rootPath", "public", "deployment.strategy", "replace", "deployment.cachedDirectories", "vendor"} {
+		if !strings.Contains(output.String(), want) {
+			t.Fatalf("output missing %q: %q", want, output.String())
+		}
+	}
+	return got
+}
+
+func TestEnvironmentsUpdateSendsRootPath(t *testing.T) {
+	got := runEnvironmentsUpdate(t, "--root-path", "public")
+	if got["rootPath"] != "public" || len(got) != 1 {
+		t.Fatalf("payload = %#v", got)
+	}
+	got = runEnvironmentsUpdate(t, "--root-path", "")
+	if v, ok := got["rootPath"]; !ok || v != "" {
+		t.Fatalf("empty root path payload = %#v", got)
+	}
+}
+
+func TestEnvironmentsUpdateDeploymentFlags(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		key  string
+		want any
+	}{
+		"strategy":                 {[]string{"--strategy", "merge"}, "strategy", "merge"},
+		"exclude-pattern":          {[]string{"--exclude-pattern", "/storage", "--exclude-pattern", "/node_modules"}, "excludePatterns", []any{"/storage", "/node_modules"}},
+		"clear-exclude-patterns":   {[]string{"--clear-exclude-patterns"}, "excludePatterns", nil},
+		"replace-pattern":          {[]string{"--replace-pattern", "/vendor"}, "replacePatterns", []any{"/vendor"}},
+		"clear-replace-patterns":   {[]string{"--clear-replace-patterns"}, "replacePatterns", nil},
+		"cached-directory":         {[]string{"--cached-directory", "vendor"}, "cachedDirectories", []any{"vendor"}},
+		"clear-cached-directories": {[]string{"--clear-cached-directories"}, "cachedDirectories", nil},
+		"trigger":                  {[]string{"--trigger", "manual"}, "trigger", "manual"},
+		"permission":               {[]string{"--permission", "connectedDevelopers"}, "permission", "connectedDevelopers"},
+		"node-version":             {[]string{"--node-version", "24"}, "nodeVersion", "24"},
+		"deploy-hook":              {[]string{"--deploy-hook"}, "deployHook", true},
+		"deploy-hook-off":          {[]string{"--deploy-hook=false"}, "deployHook", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := runEnvironmentsUpdate(t, tc.args...)
+			deployment, _ := got["deployment"].(map[string]any)
+			value, present := deployment[tc.key]
+			if !present || len(deployment) != 1 || len(got) != 1 || !reflect.DeepEqual(value, tc.want) {
+				t.Fatalf("payload = %#v, want deployment.%s = %#v", got, tc.key, tc.want)
+			}
+		})
+	}
+}
+
+func TestEnvironmentsUpdateRejectsConflictingListFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"--exclude-pattern", "/a", "--clear-exclude-patterns"},
+	} {
+		output := &bytes.Buffer{}
+		t.Setenv("FRBIT_TOKEN", "test-token")
+		command := NewCmdRoot(testFactory(output))
+		command.SetArgs(append([]string{"--host", "http://127.0.0.1:1", "environments", "update", "en-abc123"}, args...))
+		if err := command.Execute(); err == nil {
+			t.Fatalf("%v: want error", args)
+		}
+	}
+}
+
+func TestAppsCreatePutsRootPathInInitialEnvironment(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
+		_ = json.NewDecoder(request.Body).Decode(&got)
+		writer.WriteHeader(http.StatusCreated)
+		_, _ = writer.Write([]byte(`{"publicId":"ap-abc123"}`))
+	}))
+	defer server.Close()
+	if _, err := runAppsCreate(t, server, false, "", "--root-path", "public", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	initial, _ := got["initialEnvironment"].(map[string]any)
+	if initial["rootPath"] != "public" {
+		t.Fatalf("payload = %#v", got)
+	}
+}
+
+func TestAppsCreateSendsTheSoftwareTemplateName(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
+		_ = json.NewDecoder(request.Body).Decode(&got)
+		writer.WriteHeader(http.StatusCreated)
+		_, _ = writer.Write([]byte(`{"publicId":"ap-abc123"}`))
+	}))
+	defer server.Close()
+	if _, err := runAppsCreate(t, server, false, "", "--software", "laravel", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	if got["softwareTemplateName"] != "laravel" {
+		t.Fatalf("payload = %#v", got)
+	}
+	if _, sent := got["softwarePresetName"]; sent {
+		t.Fatalf("payload still sends softwarePresetName: %#v", got)
+	}
+}
+
+func TestAppsCreateSendsTheComponentPreset(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
+		_ = json.NewDecoder(request.Body).Decode(&got)
+		writer.WriteHeader(http.StatusCreated)
+		_, _ = writer.Write([]byte(`{"publicId":"ap-abc123"}`))
+	}))
+	defer server.Close()
+	if _, err := runAppsCreate(t, server, false, "", "--preset", "web-app-2", "--component", "php=lg", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	initial, _ := got["initialEnvironment"].(map[string]any)
+	components, _ := initial["components"].(map[string]any)
+	if initial["componentPreset"] != "web-app-2" || components["php"] != "lg" {
+		t.Fatalf("payload = %#v", got)
+	}
+}
+
+func TestEnvironmentsCreateSendsTheComponentPresetOnlyWhenGiven(t *testing.T) {
+	for _, preset := range []string{"web-app-2", ""} {
+		var got map[string]any
+		server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
+			_ = json.NewDecoder(request.Body).Decode(&got)
+			writer.WriteHeader(http.StatusCreated)
+			_, _ = writer.Write([]byte(`{"publicId":"en-abc123"}`))
+		}))
+		t.Setenv("FRBIT_TOKEN", "test-token")
+		args := []string{"--host", server.URL, "environments", "create", "--app", "ap-abc123", "--name", "staging", "--yes"}
+		if preset != "" {
+			args = append(args, "--preset", preset)
+		}
+		command := NewCmdRoot(testFactory(&bytes.Buffer{}))
+		command.SetArgs(args)
+		if err := command.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		server.Close()
+		sent, present := got["componentPreset"]
+		if (preset != "") != present || (present && sent != preset) {
+			t.Fatalf("preset %q, payload = %#v", preset, got)
+		}
+	}
+}
+
+func TestCreatePresetCannotBeCombinedWithFile(t *testing.T) {
+	for _, args := range [][]string{
+		{"apps", "create", "--file", "-", "--preset", "web-app-2"},
+		{"environments", "create", "--file", "-", "--preset", "web-app-2"},
+	} {
+		t.Setenv("FRBIT_TOKEN", "test-token")
+		command := NewCmdRoot(testFactory(&bytes.Buffer{}))
+		command.SetArgs(append([]string{"--host", "http://127.0.0.1:1"}, args...))
+		err := command.Execute()
+		if err == nil || !strings.Contains(err.Error(), "--file cannot be combined") {
+			t.Fatalf("%v: err = %v", args, err)
+		}
+	}
+}
+
+func TestEnvironmentsCreateSendsRootPath(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
+		_ = json.NewDecoder(request.Body).Decode(&got)
+		writer.WriteHeader(http.StatusCreated)
+		_, _ = writer.Write([]byte(`{"publicId":"en-abc123"}`))
+	}))
+	defer server.Close()
+	output := &bytes.Buffer{}
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	command := NewCmdRoot(testFactory(output))
+	command.SetArgs([]string{"--host", server.URL, "environments", "create", "--app", "ap-abc123", "--name", "staging", "--root-path", "public", "--yes"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got["rootPath"] != "public" {
+		t.Fatalf("payload = %#v", got)
+	}
+}
+
+func runCreateDryRun(t *testing.T, server *httptest.Server, args ...string) (string, string, error) {
+	t.Helper()
+	output := &bytes.Buffer{}
+	factory := testFactory(output)
+	errOut := &bytes.Buffer{}
+	factory.IOStreams.ErrOut = errOut
+	factory.IOStreams.In = strings.NewReader(`{"name":"store","region":"eu-w1a"}`)
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	command := NewCmdRoot(factory)
+	command.SetOut(output)
+	command.SetErr(errOut)
+	command.SetArgs(append([]string{"--host", server.URL}, args...))
+	err := command.Execute()
+	return output.String(), errOut.String(), err
+}
+
+const trialPricing = `{"pricing":{"monthlyPriceInCents":2400,"currency":"EUR","billed":false,"trialEndsAt":"2026-11-14T10:30:00+00:00","components":[]}}`
+
+func TestCreateDryRunCreatesNothing(t *testing.T) {
+	for _, args := range [][]string{
+		{"apps", "create", "--name", "store", "--region", "eu-w1a", "--dry-run"},
+		{"apps", "create", "--file", "-", "--dry-run"},
+		{"environments", "create", "--app", "ap-abc123", "--name", "staging", "--dry-run"},
+	} {
+		for name, pricing := range map[string]string{"billed": billedPricing, "trial": trialPricing} {
+			var calls []dryRunCall
+			server := billingServer(t, pricing, &calls)
+			stdout, _, err := runCreateDryRun(t, server, args...)
+			if err != nil {
+				t.Fatalf("%v %s: %v", args, name, err)
+			}
+			if len(calls) != 1 || !calls[0].dryRun || calls[0].method != http.MethodPost || calls[0].idempotencyKey != "" {
+				t.Fatalf("%v %s: calls = %#v", args, name, calls)
+			}
+			want := "Monthly price: 24.00 EUR\nPayment method: default payment method\nDry run: nothing was created.\n"
+			if name == "trial" {
+				want = "would be created as a trial at no cost until 2026-11-14T10:30:00+00:00; after the trial: 24.00 EUR/month.\nDry run: nothing was created.\n"
+			}
+			if !strings.HasSuffix(stdout, want) {
+				t.Fatalf("%v %s: stdout = %q", args, name, stdout)
+			}
+		}
+	}
+	var calls []dryRunCall
+	server := billingServer(t, billedPricing, &calls)
+	stdout, _, err := runCreateDryRun(t, server, "apps", "create", "--name", "store", "--region", "eu-w1a", "--dry-run", "--json")
+	if err != nil || strings.TrimSpace(stdout) != billedPricing || len(calls) != 1 {
+		t.Fatalf("json: %q, %v, %#v", stdout, err, calls)
+	}
+}
+
+func TestRestartPrintsJSON(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost || request.URL.Path != "/v1/environments/en-abc123/restart" {
+			t.Fatalf("request = %s %s", request.Method, request.URL.Path)
+		}
+		writer.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+
+	output := &bytes.Buffer{}
+	factory := testFactory(output)
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	command := NewCmdRoot(factory)
+	command.SetArgs([]string{"--host", server.URL, "environments", "restart", "en-abc123", "--json"})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(output.String()); got != `{"environment":"en-abc123","restart":"requested"}` {
+		t.Fatalf("output = %q", got)
+	}
+}
+
+func TestExitErrorBecomesTheExitCode(t *testing.T) {
+	if code := exitCodeFor(fmt.Errorf("run: %w", &cmdutil.ExitError{Code: 7})); code != 7 {
+		t.Fatalf("exit code = %d, want 7", code)
+	}
+	if code := exitCodeFor(errors.New("other")); code != -1 {
+		t.Fatalf("other error code = %d, want -1", code)
+	}
+}
+
+func TestEnvironmentArgPosition(t *testing.T) {
+	cases := map[string]int{
+		"get [environment]":                                 0,
+		"push <file> [environment]":                         1,
+		"ssh [environment] [-- command...]":                 0,
+		"create <environment> --description D --port N[-M]": 0,
+		"delete <firewall-rule-id>":                         -1,
+		"list":                                              -1,
+	}
+	for use, want := range cases {
+		if got := environmentArg(use); got != want {
+			t.Errorf("environmentArg(%q) = %d, want %d", use, got, want)
+		}
+	}
+}
+
+func TestCompletionOffersEnvironmentNames(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requests.Add(1)
+		switch request.URL.Path {
+		case "/v1/apps":
+			_, _ = writer.Write([]byte(`[{"publicId":"ap-shop11","name":"shop","environments":["en-shop11","en-shop22"]},{"publicId":"ap-blog11","name":"blog","environments":["en-blog11"]}]`))
+		case "/v1/environments":
+			_, _ = writer.Write([]byte(`[{"publicId":"en-shop11","name":"main"},{"publicId":"en-shop22","name":"staging"},{"publicId":"en-blog11","name":"main"}]`))
+		default:
+			t.Errorf("unexpected path %q", request.URL.Path)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	previous := completionHost
+	completionHost = func(host string) bool { return host == server.URL }
+	t.Cleanup(func() { completionHost = previous })
+	complete := func(args ...string) string {
+		t.Helper()
+		output := &bytes.Buffer{}
+		command := NewCmdRoot(testFactory(output))
+		command.SetArgs(append([]string{"__complete", "--host", server.URL}, args...))
+		if err := command.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return output.String()
+	}
+	if got := complete("ssh", "sh"); got != "shop/main\ten-shop11\nshop/staging\ten-shop22\n:4\n" {
+		t.Fatalf("ssh:\n%s", got)
+	}
+	if got := complete("files", "pull", "-e", "bl"); got != "blog/main\ten-blog11\n:4\n" {
+		t.Fatalf("files -e:\n%s", got)
+	}
+	if got := complete("db", "push", "dump.sql", "en-b"); got != "en-blog11\tblog/main\n:4\n" {
+		t.Fatalf("db push:\n%s", got)
+	}
+	if got := complete("db", "push", ""); strings.Contains(got, "shop/") || !strings.HasSuffix(got, ":0\n") {
+		t.Fatalf("db push completed the file argument:\n%s", got)
+	}
+	if requests.Load() != 2 {
+		t.Fatalf("requests = %d, want 2: the cache answers after the first completion", requests.Load())
+	}
+}
+
+func TestCompletionStaysQuietWithoutAPI(t *testing.T) {
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	output := &bytes.Buffer{}
+	command := NewCmdRoot(testFactory(output))
+	command.SetArgs([]string{"__complete", "--host", "http://127.0.0.1:1", "ssh", ""})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := output.String(); got != ":4\n" {
+		t.Fatalf("output:\n%s", got)
+	}
+}
+
+func TestCompletionSkipsOtherHosts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the token went to a host that is not the default")
+	}))
+	defer server.Close()
+	t.Setenv("FRBIT_TOKEN", "test-token")
+	t.Setenv("HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	output := &bytes.Buffer{}
+	command := NewCmdRoot(testFactory(output))
+	command.SetArgs([]string{"__complete", "--host", server.URL, "ssh", ""})
+	if err := command.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if got := output.String(); got != ":4\n" {
+		t.Fatalf("output:\n%s", got)
 	}
 }
