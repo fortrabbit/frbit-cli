@@ -16,6 +16,7 @@ func NewCmdAuth(factory *app.Factory) *cobra.Command {
 	}
 	command.AddCommand(
 		login.NewCmdLogin(factory, nil),
+		login.NewCmdSignup(factory, nil),
 		status.NewCmdStatus(factory, nil),
 		logout.NewCmdLogout(factory, nil),
 	)
