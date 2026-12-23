@@ -445,6 +445,10 @@ func TestDeleteRequiresConfirmationInNonInteractiveUse(t *testing.T) {
 func TestAppWriteCommandsSendExpectedPayloads(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/v1/deployments" {
+			_, _ = writer.Write([]byte(`[{"publicId":"dp-abc123","status":"pending"}]`))
+			return
+		}
 		requests++
 		var body map[string]any
 		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
@@ -462,7 +466,7 @@ func TestAppWriteCommandsSendExpectedPayloads(t *testing.T) {
 				t.Fatalf("create payload = %#v", body)
 			}
 			writer.WriteHeader(http.StatusCreated)
-			_, _ = writer.Write([]byte(`{"publicId":"ap-abc123","name":"store"}`))
+			_, _ = writer.Write([]byte(`{"publicId":"ap-abc123","name":"store","environments":["en-abc123"],"skippedCloudDomain":{"label":"store","reason":"taken"}}`))
 		case 2:
 			if request.Method != http.MethodPatch || request.URL.Path != "/v1/apps/ap-abc123" {
 				t.Fatalf("request = %s %s", request.Method, request.URL.Path)
@@ -492,12 +496,19 @@ func TestAppWriteCommandsSendExpectedPayloads(t *testing.T) {
 		if !strings.Contains(output.String(), "ap-abc123") {
 			t.Fatalf("%v output = %q", args, output.String())
 		}
+		if created := args[3] == "create"; created != strings.Contains(output.String(), "frbit deployments logs dp-abc123") {
+			t.Fatalf("%v output = %q", args, output.String())
+		}
 	}
 }
 
 func TestEnvironmentWriteCommandsUseExpectedEndpoints(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(answerDryRun(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/v1/deployments" {
+			_, _ = writer.Write([]byte(`[{"publicId":"dp-abc123","status":"pending"}]`))
+			return
+		}
 		requests++
 		switch requests {
 		case 1:
@@ -574,6 +585,9 @@ func TestEnvironmentWriteCommandsUseExpectedEndpoints(t *testing.T) {
 		}
 		if output.Len() == 0 {
 			t.Fatalf("%v: no output", arguments)
+		}
+		if created := arguments[1] == "create"; created != strings.Contains(output.String(), "frbit deployments logs dp-abc123") {
+			t.Fatalf("%v output = %q", arguments, output.String())
 		}
 	}
 }

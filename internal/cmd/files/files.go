@@ -86,7 +86,7 @@ Files that changed are overwritten locally. --delete also removes local files th
 
 A path is relative to the current folder and to /data/www/; without one, the whole current folder is synced onto /data/www/. A folder path syncs that folder onto the same-named remote folder, whose parent must exist on the environment. Several paths sync in one run with one confirmation, one rsync call each; a path that does not exist locally is skipped with a warning, so one command fits every site of a CMS. Absolute paths, .. and characters outside letters, digits and . _ - + @ / are refused.
 
-Files that changed are overwritten on the environment. --delete also removes files on the environment that do not exist locally; --dry-run lists what would change. A push warns about *.sql, *.pem and *.key files outside vendor and node_modules. When the environment deploys from a Git repository, the next deployment overwrites code you push this way.
+Files that changed are overwritten on the environment. --delete also removes files on the environment that do not exist locally; --dry-run lists what would change. A push warns about *.sql, *.pem and *.key files outside vendor and node_modules. When the environment deploys from Git, use push for the folders in its exclude patterns, such as uploads and CMS content; code goes through Git.
 
 It asks you to type the environment ID on a terminal; without one, pass --confirm <environment>. A dry run needs no confirmation.
 
@@ -568,7 +568,7 @@ func run(cmd *cobra.Command, factory *app.Factory, push bool, args []string, opt
 			if opts.delete {
 				warning += " Files there that do not exist locally are deleted."
 			}
-			if branch := gitBranch(env); branch != "" {
+			if branch := gitBranch(env); whole && branch != "" {
 				warning += fmt.Sprintf(" %s deploys from the Git branch %s: the next deployment overwrites code changes made this way.", id, branch)
 			}
 		}

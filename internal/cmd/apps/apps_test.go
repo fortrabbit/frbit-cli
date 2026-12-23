@@ -60,6 +60,7 @@ func TestRepositoryRefusedOnlyForTheRepository(t *testing.T) {
 		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: "Unprocessable Content\n  git: Cannot access or handle this repository.", Problem: &api.Problem{Title: "Unprocessable Content", Violations: []api.Violation{{PropertyPath: "git", Message: "Cannot access or handle this repository."}}}}: true,
 		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: "Unprocessable Content\n  name: Taken.", Problem: &api.Problem{Title: "Unprocessable Content", Violations: []api.Violation{{PropertyPath: "name", Message: "Taken."}}}}:                                                                   false,
 		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: `git: No git installation found for "acme".`}:                                                                                                                                                                                             true,
+		&api.HTTPError{Status: http.StatusConflict, Message: "The fortrabbit GitHub App is not installed."}:                                                                                                                                                                                                       true,
 		&api.HTTPError{Status: http.StatusConflict, Message: "GitHub is not connected. Install the GitHub App: https://dash.example/git/connect"}:                                                                                                                                                                 true,
 		&api.HTTPError{Status: http.StatusUnprocessableEntity, Message: `region: Unknown region "mars".`}:                                                                                                                                                                                                         false,
 		&api.HTTPError{Status: http.StatusNotFound, Message: "Team not found."}:                                                                                                                                                                                                                                   false,
@@ -83,5 +84,21 @@ func TestPayloadRepositoryReadsFlagsAndFile(t *testing.T) {
 		if got := payloadRepository(payload); got != want {
 			t.Errorf("payloadRepository(%v) = %q", payload, got)
 		}
+	}
+}
+
+func TestHintedRefusalReplacesOnlyTheConflict(t *testing.T) {
+	conflict := &api.HTTPError{Status: http.StatusConflict, Message: "GitHub is not connected."}
+	invalid := &api.HTTPError{Status: http.StatusUnprocessableEntity, Message: "git: Cannot access or handle this repository."}
+
+	got := hintedRefusal(conflict, "Install it")
+	if got.Error() != "Install it" || !errors.Is(got, conflict) {
+		t.Errorf("conflict = %q", got)
+	}
+	if got := hintedRefusal(invalid, "Install it"); got.Error() != invalid.Error()+"\nInstall it" || !errors.Is(got, invalid) {
+		t.Errorf("invalid = %q", got)
+	}
+	if got := hintedRefusal(conflict, ""); got != error(conflict) {
+		t.Errorf("without a hint = %q", got)
 	}
 }
