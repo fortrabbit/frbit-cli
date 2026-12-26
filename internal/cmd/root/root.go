@@ -20,6 +20,7 @@ import (
 	"github.com/fortrabbit/frbit-cli/internal/cmd/doctor"
 	"github.com/fortrabbit/frbit-cli/internal/cmd/domains"
 	"github.com/fortrabbit/frbit-cli/internal/cmd/environments"
+	"github.com/fortrabbit/frbit-cli/internal/cmd/events"
 	"github.com/fortrabbit/frbit-cli/internal/cmd/files"
 	"github.com/fortrabbit/frbit-cli/internal/cmd/jobs"
 	"github.com/fortrabbit/frbit-cli/internal/cmd/link"
@@ -77,6 +78,7 @@ func NewCmdRoot(factory *app.Factory) *cobra.Command {
 		sshcmd.NewCmdSSH(factory),
 		sshkeys.NewCmdSSHKeys(factory),
 		backups.NewCmdBackups(factory),
+		events.NewCmdEvents(factory),
 		link.NewCmdLink(factory),
 		resource.NewCmdGroup(factory, personSpec()),
 		resource.NewCmdGroup(factory, teamSpec()),

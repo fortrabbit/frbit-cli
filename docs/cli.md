@@ -677,6 +677,22 @@ frbit backups download ba-a1b2c3 --type database --output ./backups/
 
 `download` asks the API for a signed link (`--type files|database`, default `files`) and streams it to disk without sending the API token to the storage host. When the API is reached over https, the link and every redirect must be https too: an http link fails with `the backup link is not https; refusing to download`, a redirect to http with `the download redirected to plain http; refusing`, and neither error prints the signed link. Against a plain http API (local development, `--host http://localhost:8085`) http links are allowed. Downloads follow at most 10 redirects. `--output` is a file, a folder, or `-` for stdout; the default is `<backup>-<type>` plus the extension from the storage response, in the current folder. The data goes to a temporary file in the target folder that is renamed on success and removed on failure. The file is written with mode 0600 because a backup holds database dumps. An existing target file is not overwritten unless you pass `--force`. `--output -` may leave partial output on stdout when the transfer fails. The link expires; run the command again for a fresh one.
 
+## Events
+
+```sh
+frbit events list
+frbit events list --environment shop/production --limit 50
+frbit events list --app ap-a1b2c3 -q "PHP version"
+frbit events list --before ev-a1b2c3d4e5
+frbit events show ev-a1b2c3d4e5
+```
+
+`list` shows what changed on the apps, environments, teams, payment methods and people you can see, newest first: when, who, through which channel (`dashboard`, `api`, `cli`, `mcp` or `git`; `system`, `autoscaling` or `backfill` for the platform; `ehoro` for fortrabbit staff), and what changed. An event caused by another one, such as the apps deleted with their payment method, is listed under its cause, marked `(+N caused)`; `--cause <event-id>` lists the events it caused. Narrow it with `--app <app-id>`, `--environment` (an ID, a label or `app/environment`), `--team <team-id>` and `-q`, which searches names, issuers and what changed. It prints the newest 20 events, or `--limit N`, and then the command for the older ones, with `--before` set to the last event listed; `--all` reads every page. `--json` prints the listed events as one JSON array.
+
+`show` (or `get`) prints one event with its old and new values, its issuer, channel, credential and agent, and `url`, its page in the dashboard. `--json` prints the API response.
+
+After a change, `frbit events list --environment <environment>` shows what it did. The dashboard link of an event is the one to hand to a person.
+
 ## Choosing the environment
 
 Every command that works on one environment takes it the same way: an ID (`en-a1b2c3`), a label from `.fortrabbit/environments.yml` (see [Link a local project](#link-a-local-project)), or the app and environment names as `app/environment`, for example `shop/production`.
@@ -962,6 +978,7 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit backups list [environment]` / `get <backup>` / `create <environment>` | List, get, or request backups. Without an environment, `list` shows every environment's backups. `list` accepts `--app`, `--trigger`, `--limit`, `--all`, and `--json`. |
 | `frbit backups download <backup>` | Download the files or the database of a backup through a signed link. Accepts `--type files\|database`, `--output` (file, folder, or `-` for stdout), `--force`. |
 | `frbit backups restore <backup>` | Restore a backup, overwriting the live data of its environment; needs `--confirm <environment-id>` without a terminal. Accepts `--json`. |
+| `frbit events list` / `show <event>` | List events, newest first, or show one with its dashboard link. `list` accepts `--app`, `--environment`, `--team`, `-q`, `--cause`, `--before`, `--limit`, `--all`, and `--json`; `show` (alias `get`) accepts `--json`. |
 | `frbit mysql get [environment]` / `rotate-password <environment>` | Show host, port, user and database (never the password), or generate a new password; `rotate-password` needs `--confirm <environment>` without a terminal. |
 | `frbit db pull [environment]` | Dump the database of an environment to `<environment>.sql.gz` over SSH. Accepts `--output`, `--force`. |
 | `frbit db push <file> [environment]` | Replace the database of an environment with a local dump over SSH, after a backup dump on the environment. Accepts `--confirm`. |
