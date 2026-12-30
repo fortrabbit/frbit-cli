@@ -158,7 +158,10 @@ func newCmdCreate(factory *app.Factory) *cobra.Command {
 				return err
 			}
 			id, _ := response.Resource["publicId"].(string)
-			return cmdutil.WriteCloudDomain(cmd.Context(), client, cmd.OutOrStdout(), response.Resource, id, "")
+			if err := cmdutil.WriteCloudDomain(cmd.Context(), client, cmd.OutOrStdout(), response.Resource, id, ""); err != nil || !cmdutil.StartsDeployment(payload) {
+				return err
+			}
+			return cmdutil.WriteFirstDeployment(cmd.Context(), client, cmd.OutOrStdout(), id)
 		},
 	}
 	command.Flags().StringVarP(&file, "file", "f", "", "Read the complete request body from a JSON file ('-' for stdin)")

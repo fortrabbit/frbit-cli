@@ -93,7 +93,7 @@ func newCmdCreate(factory *app.Factory) *cobra.Command {
 				if gitRepository == "" || !repositoryRefused(err) {
 					return err
 				}
-				return fmt.Errorf("%w\n%s", err, gitAppHint(cmd, client, gitRepository, dashboardOf(cmd, factory)))
+				return hintedRefusal(err, gitAppHint(cmd, client, gitRepository, dashboardOf(cmd, factory)))
 			}
 			if dryRun {
 				return withHint(cmdutil.DryRunBilled(cmd, client, "/v1/apps", payload, "app", printJSON))
@@ -112,8 +112,14 @@ func newCmdCreate(factory *app.Factory) *cobra.Command {
 			if err := resource.Write(cmd, response, printJSON); err != nil || printJSON {
 				return err
 			}
-			if err := cmdutil.WriteCloudDomain(cmd.Context(), client, cmd.OutOrStdout(), response.Resource, cmdutil.FirstEnvironment(response.Resource), cmdutil.FirstEnvironment(response.Resource)); err != nil {
+			environmentID := cmdutil.FirstEnvironment(response.Resource)
+			if err := cmdutil.WriteCloudDomain(cmd.Context(), client, cmd.OutOrStdout(), response.Resource, environmentID, environmentID); err != nil {
 				return err
+			}
+			if cmdutil.StartsDeployment(payload) {
+				if err := cmdutil.WriteFirstDeployment(cmd.Context(), client, cmd.OutOrStdout(), environmentID); err != nil {
+					return err
+				}
 			}
 			if gitRepository != "" {
 				return nil
@@ -407,9 +413,30 @@ func repositoryRefused(err error) bool {
 		}
 		return strings.HasPrefix(httpErr.Message, "git: ")
 	case http.StatusConflict:
-		return strings.Contains(httpErr.Message, "GitHub is not connected")
+		return strings.Contains(httpErr.Message, "GitHub is not connected") || strings.Contains(httpErr.Message, "The fortrabbit GitHub App is not installed")
 	}
 	return false
+}
+
+// hintError shows only the hint and still unwraps to the API error, so --json prints its problem document.
+type hintError struct {
+	hint string
+	err  error
+}
+
+func (e *hintError) Error() string { return e.hint }
+
+func (e *hintError) Unwrap() error { return e.err }
+
+// hintedRefusal adds the hint to a refused repository; it replaces the 409, which only repeats that the GitHub App is missing.
+func hintedRefusal(err error, hint string) error {
+	if hint == "" {
+		return err
+	}
+	if httpErr, ok := errors.AsType[*api.HTTPError](err); ok && httpErr.Status == http.StatusConflict {
+		return &hintError{hint: hint, err: err}
+	}
+	return fmt.Errorf("%w\n%s", err, hint)
 }
 
 func dashboardOf(cmd *cobra.Command, factory *app.Factory) func() (string, error) {
