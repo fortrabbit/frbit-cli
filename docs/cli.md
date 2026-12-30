@@ -179,6 +179,8 @@ frbit apps list --json | jq '(."hydra:member" // .member // .)[] | .name'
 
 When the API rejects a request made with `--json`, the CLI prints the API's problem document (`title`, `detail`, `violations`) to standard output and exits non-zero. Without `--json` the error goes to standard error, one line per rejected field.
 
+A command can be released before its API endpoint. Until the endpoint is there, the command fails with `this command is not available on api.fortrabbit.com (yet)`; with `--json` the problem document has the `type` `endpoint-not-available`, so it differs from a resource that was not found.
+
 Deprecation notices from the API (`Warning`, `Deprecation` and `Sunset` headers) are printed to standard error as `warning: ...` lines, so they never mix with `--json` output: `Warning` as sent, `Deprecation` as `this API route is deprecated; update frbit`, `Sunset` as `this API route stops working on <date>`.
 
 When the API answers 429 and asks to wait a minute or less, the CLI prints `rate limited by the API; retrying in …` to stderr and repeats the request once. That covers reads and creates; creates send an `Idempotency-Key` header and repeat with the same key. Updates and deletes are not repeated, and a create is never repeated after a 5xx error, because the resource may already exist: check with a list command before running it again.

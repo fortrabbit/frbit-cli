@@ -135,6 +135,11 @@ func WriteProblemJSON(command *cobra.Command, err error, out io.Writer) bool {
 	if flag == nil || flag.Value.String() != "true" {
 		return false
 	}
+	var missing *api.NotAvailableError
+	if errors.As(err, &missing) {
+		_, writeErr := fmt.Fprintf(out, "%s\n", missing.ProblemJSON())
+		return writeErr == nil
+	}
 	var httpErr *api.HTTPError
 	if !errors.As(err, &httpErr) || httpErr.Problem == nil {
 		return false
