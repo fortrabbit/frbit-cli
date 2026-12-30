@@ -141,6 +141,32 @@ func TestEventsShowPrintsTheChannelAndTheDashboardLink(t *testing.T) {
 	}
 }
 
+func TestEventsListShowsTheAppTheAgentAndTheChangedSection(t *testing.T) {
+	row := func(verb, agent, app, target, rest string) string {
+		return fmt.Sprintf(`{"id":"ev-aaaaaaaaaa","occurredAt":"2026-11-01T10:00:00+00:00","verb":%q,"issuer":{"type":"person","name":"Ada","channel":"cli","agent":%s},"app":%s,"target":%s,%s}`, verb, agent, app, target, rest)
+	}
+	const shop = `{"type":"app","name":"Shop"}`
+	const production = `{"type":"environment","name":"production"}`
+	for name, test := range map[string]struct{ event, want string }{
+		"section":             {row("changed", `"codex"`, shop, production, `"section":"env_vars"`), "Ada     codex cli  Shop  changed environment production: ENV vars"},
+		"section with spaces": {row("changed", `null`, shop, production, `"section":"key_value_store"`), "Ada     cli  Shop  changed environment production: key value store"},
+		"detail wins":         {row("changed", `null`, shop, production, `"section":"php","targetDetail":"PHP version"`), "Ada     cli  Shop  changed environment production: PHP version"},
+		"sub-object wins":     {row("changed", `null`, shop, production, `"section":"env_vars","subObject":{"type":"env_var","name":"DEBUG"}`), "Ada     cli  Shop  changed environment production env var DEBUG"},
+		"no app":              {row("joined", `null`, `null`, `{"type":"team","name":"Crew"}`, `"section":"access"`), "Ada     cli       joined team Crew"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`[` + test.event + `]`)) }, "events", "list")
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSpace(output), "\n")
+			if !strings.HasSuffix(lines[len(lines)-1], test.want) {
+				t.Errorf("want a row ending in %q:\n%s", test.want, output)
+			}
+		})
+	}
+}
+
 func TestEventsListRejectsAllWithLimit(t *testing.T) {
 	if _, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) { t.Fatalf("unexpected %s", r.URL) }, "events", "list", "--all", "--limit", "5"); err == nil {
 		t.Fatal("expected an error")

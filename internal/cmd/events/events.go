@@ -32,8 +32,10 @@ type event struct {
 	URL          string  `json:"url"`
 	OccurredAt   string  `json:"occurredAt"`
 	Verb         string  `json:"verb"`
+	Section      *string `json:"section"`
 	Outcome      *string `json:"outcome"`
 	Issuer       issuer  `json:"issuer"`
+	App          *object `json:"app"`
 	Target       object  `json:"target"`
 	TargetDetail *string `json:"targetDetail"`
 	SubObject    *object `json:"subObject"`
@@ -46,6 +48,7 @@ type issuer struct {
 	Type    string  `json:"type"`
 	Name    *string `json:"name"`
 	Channel string  `json:"channel"`
+	Agent   *string `json:"agent"`
 }
 
 type count struct {
@@ -221,11 +224,11 @@ func write(out io.Writer, listed []event, older, commandPath string, query url.V
 		return err
 	}
 	table := tabwriter.NewWriter(iostreams.Stripper(out), 0, 4, 2, ' ', 0)
-	if _, err := fmt.Fprintln(table, "TIME\tID\tISSUER\tCHANNEL\tEVENT"); err != nil {
+	if _, err := fmt.Fprintln(table, "TIME\tID\tISSUER\tVIA\tAPP\tEVENT"); err != nil {
 		return err
 	}
 	for _, listedEvent := range listed {
-		if _, err := fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", listedEvent.OccurredAt, listedEvent.ID, iostreams.SingleLine(issuerName(listedEvent.Issuer)), listedEvent.Issuer.Channel, iostreams.SingleLine(summary(listedEvent))); err != nil {
+		if _, err := fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", listedEvent.OccurredAt, listedEvent.ID, iostreams.SingleLine(issuerName(listedEvent.Issuer)), iostreams.SingleLine(via(listedEvent.Issuer)), iostreams.SingleLine(appName(listedEvent.App)), iostreams.SingleLine(summary(listedEvent))); err != nil {
 			return err
 		}
 	}
@@ -246,11 +249,14 @@ func summary(listedEvent event) string {
 		parts = append(parts, *listedEvent.Target.Name)
 	}
 	text := strings.Join(parts, " ")
-	if listedEvent.SubObject != nil && listedEvent.SubObject.Name != nil {
+	namesSubObject := listedEvent.SubObject != nil && listedEvent.SubObject.Name != nil
+	if namesSubObject {
 		text += " " + strings.ReplaceAll(listedEvent.SubObject.Type, "_", " ") + " " + *listedEvent.SubObject.Name
 	}
 	if listedEvent.TargetDetail != nil {
 		text += ": " + *listedEvent.TargetDetail
+	} else if listedEvent.Verb == "changed" && listedEvent.Section != nil && !namesSubObject {
+		text += ": " + sectionName(*listedEvent.Section)
 	}
 	if listedEvent.OldValue != nil || listedEvent.NewValue != nil {
 		text += " " + valueOrDash(listedEvent.OldValue) + " → " + valueOrDash(listedEvent.NewValue)
@@ -273,6 +279,28 @@ func issuerName(eventIssuer issuer) string {
 		return *eventIssuer.Name
 	}
 	return eventIssuer.Type
+}
+
+// via names the agent before its channel: "codex cli".
+func via(eventIssuer issuer) string {
+	if eventIssuer.Agent != nil && *eventIssuer.Agent != "" {
+		return *eventIssuer.Agent + " " + eventIssuer.Channel
+	}
+	return eventIssuer.Channel
+}
+
+func appName(eventApp *object) string {
+	if eventApp == nil || eventApp.Name == nil {
+		return ""
+	}
+	return *eventApp.Name
+}
+
+func sectionName(section string) string {
+	if section == "env_vars" {
+		return "ENV vars"
+	}
+	return strings.ReplaceAll(section, "_", " ")
 }
 
 func valueOrDash(value *string) string {
