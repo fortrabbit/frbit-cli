@@ -50,6 +50,23 @@ func TestEventsListFollowsPagesToTheLimitAndPrintsTheCommandForOlderEvents(t *te
 	}
 }
 
+func TestEventsListShowAllReachesTheAPIAndTheCommandForOlderEvents(t *testing.T) {
+	var queries []string
+	output, err := runDomains(t, eventPages(t, &queries), "events", "list", "--show", "all", "--limit", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(queries[0], "show=all") || !strings.Contains(output, "--limit 2 --show all --before ev-bbbbbbbbbb") {
+		t.Fatalf("queries = %v, output:\n%s", queries, output)
+	}
+}
+
+func TestEventsListRejectsAnUnknownShow(t *testing.T) {
+	if _, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) { t.Fatalf("unexpected %s", r.URL) }, "events", "list", "--show", "mine"); err == nil {
+		t.Fatal("expected an error")
+	}
+}
+
 func TestEventsListAllReadsEveryPageAndNamesNoOlderEvents(t *testing.T) {
 	var queries []string
 	output, err := runDomains(t, eventPages(t, &queries), "events", "list", "--all")

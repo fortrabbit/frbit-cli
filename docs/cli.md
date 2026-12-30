@@ -683,11 +683,12 @@ frbit backups download ba-a1b2c3 --type database --output ./backups/
 frbit events list
 frbit events list --environment shop/production --limit 50
 frbit events list --app ap-a1b2c3 -q "PHP version"
+frbit events list --app ap-a1b2c3 --show all
 frbit events list --before ev-a1b2c3d4e5
 frbit events show ev-a1b2c3d4e5
 ```
 
-`list` shows what changed on the apps, environments, teams, payment methods and people you can see, newest first: when, who, through which channel (`dashboard`, `api`, `cli`, `mcp` or `git`; `system`, `autoscaling` or `backfill` for the platform; `ehoro` for fortrabbit staff), and what changed. An event caused by another one, such as the apps deleted with their payment method, is listed under its cause, marked `(+N caused)`; `--cause <event-id>` lists the events it caused. Narrow it with `--app <app-id>`, `--environment` (an ID, a label or `app/environment`), `--team <team-id>` and `-q`, which searches names, issuers and what changed. It prints the newest 20 events, or `--limit N`, and then the command for the older ones, with `--before` set to the last event listed; `--all` reads every page. `--json` prints the listed events as one JSON array.
+`list` shows what changed on your apps, environments, teams and payment methods, and what you changed, newest first: when, who, through which channel (`dashboard`, `api`, `cli`, `mcp` or `git`; `system`, `autoscaling` or `backfill` for the platform; `ehoro` for fortrabbit staff), and what changed. An event caused by another one, such as the apps deleted with their payment method, is listed under its cause, marked `(+N caused)`; `--cause <event-id>` lists the events it caused. Narrow it with `--app <app-id>`, `--environment` (an ID, a label or `app/environment`), `--team <team-id>` and `-q`, which searches names, issuers and what changed. `--show all` adds every event of the apps you pay for or reach through a team; the default is `--show yours`, also with `--app`. It prints the newest 20 events, or `--limit N`, and then the command for the older ones, with `--before` set to the last event listed; `--all` reads every page. `--json` prints the listed events as one JSON array.
 
 `show` (or `get`) prints one event with its old and new values, its issuer, channel, credential and agent, and `url`, its page in the dashboard. `--json` prints the API response.
 
@@ -978,7 +979,7 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit backups list [environment]` / `get <backup>` / `create <environment>` | List, get, or request backups. Without an environment, `list` shows every environment's backups. `list` accepts `--app`, `--trigger`, `--limit`, `--all`, and `--json`. |
 | `frbit backups download <backup>` | Download the files or the database of a backup through a signed link. Accepts `--type files\|database`, `--output` (file, folder, or `-` for stdout), `--force`. |
 | `frbit backups restore <backup>` | Restore a backup, overwriting the live data of its environment; needs `--confirm <environment-id>` without a terminal. Accepts `--json`. |
-| `frbit events list` / `show <event>` | List events, newest first, or show one with its dashboard link. `list` accepts `--app`, `--environment`, `--team`, `-q`, `--cause`, `--before`, `--limit`, `--all`, and `--json`; `show` (alias `get`) accepts `--json`. |
+| `frbit events list` / `show <event>` | List events, newest first, or show one with its dashboard link. `list` accepts `--app`, `--environment`, `--team`, `-q`, `--cause`, `--show`, `--before`, `--limit`, `--all`, and `--json`; `show` (alias `get`) accepts `--json`. |
 | `frbit mysql get [environment]` / `rotate-password <environment>` | Show host, port, user and database (never the password), or generate a new password; `rotate-password` needs `--confirm <environment>` without a terminal. |
 | `frbit db pull [environment]` | Dump the database of an environment to `<environment>.sql.gz` over SSH. Accepts `--output`, `--force`. |
 | `frbit db push <file> [environment]` | Replace the database of an environment with a local dump over SSH, after a backup dump on the environment. Accepts `--confirm`. |

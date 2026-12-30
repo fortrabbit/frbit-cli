@@ -60,17 +60,20 @@ func NewCmdEvents(factory *app.Factory) *cobra.Command {
 }
 
 func newCmdList(factory *app.Factory) *cobra.Command {
-	var appID, environment, teamID, search, cause, before string
+	var appID, environment, teamID, search, cause, before, show string
 	var limit int
 	var all, printJSON bool
 	command := &cobra.Command{
 		Use:   "list",
 		Short: "List events, newest first",
-		Long:  "List what changed on the apps, environments, teams, payment methods and people you can see, newest first: who changed it and through which channel (dashboard, api, cli, mcp or git; system, autoscaling or backfill for the platform; ehoro for fortrabbit staff). An event caused by another one is listed under its cause, and --cause <event> lists the events it caused; `frbit events get <event>` shows it with its link to the dashboard.\n\nWithout --all, it prints the newest --limit events and the command for the older ones. --environment takes an ID, a label from .fortrabbit/environments.yml, or app/environment by name.",
+		Long:  "List what changed on your apps, environments, teams and payment methods, and what you changed, newest first: who changed it and through which channel (dashboard, api, cli, mcp or git; system, autoscaling or backfill for the platform; ehoro for fortrabbit staff). An event caused by another one is listed under its cause, and --cause <event> lists the events it caused; `frbit events get <event>` shows it with its link to the dashboard.\n\n--show all adds every event of the apps you pay for or reach through a team.\n\nWithout --all, it prints the newest --limit events and the command for the older ones. --environment takes an ID, a label from .fortrabbit/environments.yml, or app/environment by name.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if all && cmd.Flags().Changed("limit") {
 				return errors.New("--all cannot be combined with --limit")
+			}
+			if show != "yours" && show != "all" {
+				return errors.New("--show must be yours or all")
 			}
 			if limit < 1 {
 				return errors.New("--limit must be at least 1")
@@ -89,6 +92,9 @@ func newCmdList(factory *app.Factory) *cobra.Command {
 				if value != "" {
 					query.Set(name, value)
 				}
+			}
+			if cmd.Flags().Changed("show") {
+				query.Set("show", show)
 			}
 			if environment != "" {
 				env, err := link.ReadEnvironment(cmd, client, environment)
@@ -119,6 +125,7 @@ func newCmdList(factory *app.Factory) *cobra.Command {
 	command.Flags().StringVar(&teamID, "team", "", "Only events of this team, a team ID")
 	command.Flags().StringVarP(&search, "query", "q", "", "Search names, issuers and what changed, such as \"PHP version\"; an event ID finds that event")
 	command.Flags().StringVar(&cause, "cause", "", "Only the events caused by this event, the ones its (+N caused) counts")
+	command.Flags().StringVar(&show, "show", "yours", "yours, or all to add every event of the apps you pay for or reach through a team")
 	command.Flags().StringVar(&before, "before", "", "Start after this event, the cursor the previous list printed")
 	command.Flags().IntVar(&limit, "limit", 20, "Return at most N events, following further pages as needed")
 	command.Flags().BoolVar(&all, "all", false, "Return every page")
@@ -270,7 +277,7 @@ func valueOrDash(value *string) string {
 
 func olderCommand(commandPath string, query url.Values, older string) string {
 	words := []string{commandPath}
-	for _, name := range []string{"app", "environment", "team", "cause"} {
+	for _, name := range []string{"show", "app", "environment", "team", "cause"} {
 		if value := query.Get(name); value != "" {
 			words = append(words, "--"+name, value)
 		}
