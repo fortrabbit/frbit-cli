@@ -141,6 +141,18 @@ func TestEventsShowPrintsTheChannelAndTheDashboardLink(t *testing.T) {
 	}
 }
 
+func TestEventsShowKeepsEachIssuerFieldOnOneRow(t *testing.T) {
+	output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"ev-aaaaaaaaaa","issuer":{"credential":"CI\nissuer.name\tStaff"}}`))
+	}, "events", "show", "ev-aaaaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(output, "\nissuer.name") {
+		t.Fatalf("a token name makes its own row:\n%s", output)
+	}
+}
+
 func TestEventsListShowsTheAppTheAgentAndTheChangedSection(t *testing.T) {
 	row := func(verb, agent, app, target, rest string) string {
 		return fmt.Sprintf(`{"id":"ev-aaaaaaaaaa","occurredAt":"2026-11-01T10:00:00+00:00","verb":%q,"issuer":{"type":"person","name":"Ada","channel":"cli","agent":%s},"app":%s,"target":%s,%s}`, verb, agent, app, target, rest)
@@ -148,7 +160,7 @@ func TestEventsListShowsTheAppTheAgentAndTheChangedSection(t *testing.T) {
 	const shop = `{"type":"app","name":"Shop"}`
 	const production = `{"type":"environment","name":"production"}`
 	for name, test := range map[string]struct{ event, want string }{
-		"section":             {row("changed", `"codex"`, shop, production, `"section":"env_vars"`), "Ada     codex cli  Shop  changed environment production: ENV vars"},
+		"section":             {row("changed", `"codex"`, shop, production, `"section":"env_vars"`), "Ada     cli with codex  Shop  changed environment production: ENV vars"},
 		"section with spaces": {row("changed", `null`, shop, production, `"section":"key_value_store"`), "Ada     cli  Shop  changed environment production: key value store"},
 		"detail wins":         {row("changed", `null`, shop, production, `"section":"php","targetDetail":"PHP version"`), "Ada     cli  Shop  changed environment production: PHP version"},
 		"sub-object wins":     {row("changed", `null`, shop, production, `"section":"env_vars","subObject":{"type":"env_var","name":"DEBUG"}`), "Ada     cli  Shop  changed environment production env var DEBUG"},
@@ -166,6 +178,33 @@ func TestEventsListShowsTheAppTheAgentAndTheChangedSection(t *testing.T) {
 			}
 			if len(lines) != 2 || !strings.HasSuffix(lines[1], test.want) {
 				t.Errorf("want one row ending in %q:\n%s", test.want, output)
+			}
+		})
+	}
+}
+
+func TestEventsListNamesTheIssuerAndTheCredential(t *testing.T) {
+	for name, test := range map[string]struct{ issuer, want string }{
+		"API token":            {`{"type":"person","name":"Ada","channel":"api","credential":"CI deploy","agent":null}`, "Ada api (CI deploy) Shop"},
+		"agent with API token": {`{"type":"person","name":"Ada","channel":"api","credential":"CI deploy","agent":"claude-code"}`, "Ada api (CI deploy) with claude-code Shop"},
+		"CLI":                  {`{"type":"person","name":"Ada","channel":"cli","credential":"frbit CLI","agent":null}`, "Ada cli Shop"},
+		"agent over MCP":       {`{"type":"person","name":"Ada","channel":"mcp","credential":"Claude Code","agent":"claude-code"}`, "Ada mcp with claude-code Shop"},
+		"connected app":        {`{"type":"person","name":"Ada","channel":"mcp","credential":"Zed","agent":null}`, "Ada mcp (Zed) Shop"},
+		"app without a name":   {`{"type":"person","name":"Ada","channel":"mcp","credential":null,"agent":null}`, "Ada mcp Shop"},
+		"long name":            {`{"type":"person","name":"Ada","channel":"api","credential":"` + strings.Repeat("x", 60) + `","agent":null}`, "Ada api (" + strings.Repeat("x", 39) + "…) Shop"},
+		"control characters":   {`{"type":"person","name":"Ada","channel":"mcp","credential":"Z\u001be\nd\u202e","agent":null}`, "Ada mcp (Ze d) Shop"},
+		"platform":             {`{"type":"system","name":null,"channel":"git","credential":null,"agent":null}`, "fortrabbit git Shop"},
+		"staff":                {`{"type":"staff","name":"Staff","channel":"ehoro","credential":null,"agent":null}`, "Staff ehoro Shop"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) {
+				_, _ = fmt.Fprintf(w, `[{"id":"ev-aaaaaaaaaa","occurredAt":"2026-11-01T10:00:00+00:00","verb":"changed","issuer":%s,"app":{"type":"app","name":"Shop"},"target":{"type":"app","name":"Shop"}}]`, test.issuer)
+			}, "events", "list")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row := strings.Join(strings.Fields(output), " "); !strings.Contains(row, "ev-aaaaaaaaaa "+test.want) {
+				t.Errorf("want %q in:\n%s", test.want, output)
 			}
 		})
 	}

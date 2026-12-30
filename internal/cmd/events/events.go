@@ -24,6 +24,8 @@ import (
 // maxPageSize is the largest page GET /v1/events returns.
 const maxPageSize = 100
 
+const maxCredentialLength = 40
+
 // maxPages stops a server whose next links never end.
 const maxPages = 1000
 
@@ -45,10 +47,11 @@ type event struct {
 }
 
 type issuer struct {
-	Type    string  `json:"type"`
-	Name    *string `json:"name"`
-	Channel string  `json:"channel"`
-	Agent   *string `json:"agent"`
+	Type       string  `json:"type"`
+	Name       *string `json:"name"`
+	Channel    string  `json:"channel"`
+	Credential *string `json:"credential"`
+	Agent      *string `json:"agent"`
 }
 
 type count struct {
@@ -274,19 +277,44 @@ func summary(listedEvent event) string {
 	return text
 }
 
+// issuerName calls the platform fortrabbit, like the dashboard.
 func issuerName(eventIssuer issuer) string {
+	if eventIssuer.Type == "system" {
+		return "fortrabbit"
+	}
 	if eventIssuer.Name != nil && *eventIssuer.Name != "" {
 		return *eventIssuer.Name
 	}
 	return eventIssuer.Type
 }
 
-// via names the agent before its channel: "codex cli".
+// via follows the dashboard: the channel, the name of an API token or connected app in brackets, then the agent: "api (CI deploy)", "mcp (Zed)", "cli with codex".
 func via(eventIssuer issuer) string {
-	if eventIssuer.Agent != nil && *eventIssuer.Agent != "" {
-		return *eventIssuer.Agent + " " + eventIssuer.Channel
+	text := eventIssuer.Channel
+	credential, agent := valueOrEmpty(eventIssuer.Credential), valueOrEmpty(eventIssuer.Agent)
+	if credential != "" && (eventIssuer.Channel == "api" || (eventIssuer.Channel == "mcp" && agent == "")) {
+		text += " (" + shorten(credential) + ")"
 	}
-	return eventIssuer.Channel
+	if agent != "" {
+		text += " with " + agent
+	}
+	return text
+}
+
+// shorten keeps one long name from widening the column for every row.
+func shorten(name string) string {
+	characters := []rune(name)
+	if len(characters) <= maxCredentialLength {
+		return name
+	}
+	return string(characters[:maxCredentialLength-1]) + "…"
+}
+
+func valueOrEmpty(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 func appName(eventApp *object) string {

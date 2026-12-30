@@ -13,6 +13,8 @@ var agentGetenv = os.Getenv
 var agentVariables = []struct{ variable, agent string }{
 	{"CLAUDECODE", "claude-code"},
 	{"CODEX_SANDBOX", "codex"},
+	{"CODEX_CI", "codex"},
+	{"CODEX_THREAD_ID", "codex"},
 	{"CURSOR_AGENT", "cursor"},
 	{"OPENCODE", "opencode"},
 	{"GEMINI_CLI", "gemini-cli"},

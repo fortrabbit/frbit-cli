@@ -18,6 +18,8 @@ func TestUserAgentNamesTheDetectedAgent(t *testing.T) {
 		{map[string]string{"AI_AGENT": "claude-code_2-1-322_agent"}, "frbit/1.16.0 agent/claude-code"},
 		{map[string]string{"CLAUDECODE": "1"}, "frbit/1.16.0 agent/claude-code"},
 		{map[string]string{"CODEX_SANDBOX": "seatbelt"}, "frbit/1.16.0 agent/codex"},
+		{map[string]string{"CODEX_CI": "1"}, "frbit/1.16.0 agent/codex"},
+		{map[string]string{"CODEX_THREAD_ID": "019b"}, "frbit/1.16.0 agent/codex"},
 		{map[string]string{"OPENCODE": "1"}, "frbit/1.16.0 agent/opencode"},
 		{map[string]string{"AI_AGENT": "Bad Value; DROP", "CURSOR_AGENT": "1"}, "frbit/1.16.0 agent/cursor"},
 	}
