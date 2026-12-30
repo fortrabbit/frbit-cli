@@ -385,7 +385,7 @@ type rawResponse struct {
 	header http.Header
 }
 
-// do sends the call and repeats it once with a refreshed token after a 401; a refused credential becomes a SignInError.
+// do sends the call and repeats it once with a refreshed token after a 401; a refused credential becomes a SignInError, a 404 for an endpoint the API lacks a NotAvailableError.
 func (c Client) do(ctx context.Context, request call) (rawResponse, error) {
 	response, err := c.doOnce(ctx, request)
 	var signIn *SignInError
@@ -394,7 +394,7 @@ func (c Client) do(ctx context.Context, request call) (rawResponse, error) {
 	} else if unauthorized(err) {
 		err = &SignInError{Hint: c.SignIn, Err: err}
 	}
-	return response, err
+	return response, c.explainNotFound(ctx, request.path, err)
 }
 
 func (c Client) doOnce(ctx context.Context, request call) (rawResponse, error) {
