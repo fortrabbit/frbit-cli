@@ -152,6 +152,7 @@ func TestEventsListShowsTheAppTheAgentAndTheChangedSection(t *testing.T) {
 		"section with spaces": {row("changed", `null`, shop, production, `"section":"key_value_store"`), "Ada     cli  Shop  changed environment production: key value store"},
 		"detail wins":         {row("changed", `null`, shop, production, `"section":"php","targetDetail":"PHP version"`), "Ada     cli  Shop  changed environment production: PHP version"},
 		"sub-object wins":     {row("changed", `null`, shop, production, `"section":"env_vars","subObject":{"type":"env_var","name":"DEBUG"}`), "Ada     cli  Shop  changed environment production env var DEBUG"},
+		"app on one row":      {row("changed", `null`, `{"type":"app","name":"Sh\nop\tone"}`, production, `"section":null`), "Ada     cli  Sh op one  changed environment production"},
 		"no app":              {row("joined", `null`, `null`, `{"type":"team","name":"Crew"}`, `"section":"access"`), "Ada     cli       joined team Crew"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -160,8 +161,11 @@ func TestEventsListShowsTheAppTheAgentAndTheChangedSection(t *testing.T) {
 				t.Fatal(err)
 			}
 			lines := strings.Split(strings.TrimSpace(output), "\n")
-			if !strings.HasSuffix(lines[len(lines)-1], test.want) {
-				t.Errorf("want a row ending in %q:\n%s", test.want, output)
+			if header := strings.Join(strings.Fields(lines[0]), " "); header != "TIME ID ISSUER VIA APP EVENT" {
+				t.Errorf("header = %q", header)
+			}
+			if len(lines) != 2 || !strings.HasSuffix(lines[1], test.want) {
+				t.Errorf("want one row ending in %q:\n%s", test.want, output)
 			}
 		})
 	}
