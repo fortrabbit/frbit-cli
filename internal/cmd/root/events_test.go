@@ -37,7 +37,7 @@ func TestEventsListFollowsPagesToTheLimitAndPrintsTheCommandForOlderEvents(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ev-aaaaaaaaaa", "ev-bbbbbbbbbb", "ev-cccccccccc", "mcp", "changed environment production: PHP version 8.3 → 8.4", `Older events: frbit events list --limit 3 --app ap-abc123 --team te-abc123 --cause ev-zzzzzzzzzz -q "PHP version" --before ev-cccccccccc`} {
+	for _, want := range []string{"ev-aaaaaaaaaa", "ev-bbbbbbbbbb", "ev-cccccccccc", "mcp", "changed environment production: PHP version 8.3 → 8.4", `Older events: frbit events list --limit 3 --app ap-abc123 --team te-abc123 --cause ev-zzzzzzzzzz -q 'PHP version' --before ev-cccccccccc`} {
 		if !strings.Contains(output, want) {
 			t.Errorf("output lacks %q:\n%s", want, output)
 		}
@@ -96,6 +96,30 @@ func TestEventsListJSONIsOneArrayOfTheListedEvents(t *testing.T) {
 func TestEventsListWithoutEvents(t *testing.T) {
 	output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`[]`)) }, "events", "list")
 	if err != nil || strings.TrimSpace(output) != "No events found." {
+		t.Fatalf("err = %v\n%s", err, output)
+	}
+}
+
+func TestEventsListJSONWithoutEventsIsAnEmptyArray(t *testing.T) {
+	output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`[]`)) }, "events", "list", "--json")
+	if err != nil || strings.TrimSpace(output) != "[]" {
+		t.Fatalf("err = %v\n%s", err, output)
+	}
+}
+
+func TestEventsListQuotesTheCommandForOlderEvents(t *testing.T) {
+	var queries []string
+	output, err := runDomains(t, eventPages(t, &queries), "events", "list", "--limit", "2", "-q", "it's $(id)")
+	if err != nil || !strings.Contains(output, `-q 'it'\''s $(id)' --before`) {
+		t.Fatalf("err = %v\n%s", err, output)
+	}
+}
+
+func TestEventsListKeepsANameWithALineBreakOnOneRow(t *testing.T) {
+	output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[` + strings.Replace(eventJSON("ev-aaaaaaaaaa", "changed", "cli"), `"production"`, `"one\ntwo"`, 1) + `]`))
+	}, "events", "list")
+	if err != nil || strings.Count(strings.TrimSpace(output), "\n") != 1 {
 		t.Fatalf("err = %v\n%s", err, output)
 	}
 }

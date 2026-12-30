@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"regexp"
 	"strings"
 	"text/tabwriter"
 
@@ -22,6 +23,9 @@ import (
 
 // maxPageSize is the largest page GET /v1/events returns.
 const maxPageSize = 100
+
+// maxPages stops a server whose next links never end.
+const maxPages = 1000
 
 type event struct {
 	ID           string  `json:"id"`
@@ -160,10 +164,13 @@ func newCmdGet(factory *app.Factory) *cobra.Command {
 // and the ID to pass as --before for older events, empty when none are left.
 func fetch(ctx context.Context, client *api.Client, query url.Values, limit int) ([]event, []byte, string, error) {
 	listed := []event{}
-	var rawEvents []json.RawMessage
+	rawEvents := []json.RawMessage{}
 	path := "/v1/events"
 	query.Set("limit", fmt.Sprint(pageSize(limit)))
-	for {
+	for count := 0; ; count++ {
+		if count >= maxPages {
+			return nil, nil, "", fmt.Errorf("stopped after %d pages", maxPages)
+		}
 		body, links, err := client.GetWithLinks(ctx, path, query)
 		if err != nil {
 			return nil, nil, "", err
@@ -218,7 +225,7 @@ func write(out io.Writer, listed []event, older, commandPath string, query url.V
 		return err
 	}
 	for _, listedEvent := range listed {
-		if _, err := fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", listedEvent.OccurredAt, listedEvent.ID, issuerName(listedEvent.Issuer), listedEvent.Issuer.Channel, summary(listedEvent)); err != nil {
+		if _, err := fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", listedEvent.OccurredAt, listedEvent.ID, iostreams.SingleLine(issuerName(listedEvent.Issuer)), listedEvent.Issuer.Channel, iostreams.SingleLine(summary(listedEvent))); err != nil {
 			return err
 		}
 	}
@@ -279,11 +286,21 @@ func olderCommand(commandPath string, query url.Values, older string) string {
 	words := []string{commandPath}
 	for _, name := range []string{"show", "app", "environment", "team", "cause"} {
 		if value := query.Get(name); value != "" {
-			words = append(words, "--"+name, value)
+			words = append(words, "--"+name, shellQuote(value))
 		}
 	}
 	if value := query.Get("q"); value != "" {
-		words = append(words, "-q", fmt.Sprintf("%q", value))
+		words = append(words, "-q", shellQuote(value))
 	}
 	return strings.Join(append(words, "--before", older), " ")
+}
+
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+
+// shellQuote keeps a printed command safe to paste.
+func shellQuote(value string) string {
+	if shellSafe.MatchString(value) {
+		return value
+	}
+	return "'" + strings.ReplaceAll(iostreams.SingleLine(value), "'", `'\''`) + "'"
 }
