@@ -288,11 +288,11 @@ func issuerName(eventIssuer issuer) string {
 	return eventIssuer.Type
 }
 
-// via follows the dashboard: the channel, the name of an API token or connected app in brackets, then the agent: "api (CI deploy)", "mcp (Zed)", "cli with codex".
+// via follows the dashboard: the channel, then the agent or the name of another connected app: "api", "cli with codex", "mcp (Zed)".
 func via(eventIssuer issuer) string {
 	text := eventIssuer.Channel
 	credential, agent := valueOrEmpty(eventIssuer.Credential), valueOrEmpty(eventIssuer.Agent)
-	if credential != "" && (eventIssuer.Channel == "api" || (eventIssuer.Channel == "mcp" && agent == "")) {
+	if eventIssuer.Channel == "mcp" && agent == "" && credential != "" {
 		text += " (" + shorten(credential) + ")"
 	}
 	if agent != "" {

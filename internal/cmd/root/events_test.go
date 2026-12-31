@@ -185,13 +185,13 @@ func TestEventsListShowsTheAppTheAgentAndTheChangedSection(t *testing.T) {
 
 func TestEventsListNamesTheIssuerAndTheCredential(t *testing.T) {
 	for name, test := range map[string]struct{ issuer, want string }{
-		"API token":            {`{"type":"person","name":"Ada","channel":"api","credential":"CI deploy","agent":null}`, "Ada api (CI deploy) Shop"},
-		"agent with API token": {`{"type":"person","name":"Ada","channel":"api","credential":"CI deploy","agent":"claude-code"}`, "Ada api (CI deploy) with claude-code Shop"},
+		"API token":            {`{"type":"person","name":"Ada","channel":"api","credential":"CI deploy","agent":null}`, "Ada api Shop"},
+		"agent with API token": {`{"type":"person","name":"Ada","channel":"api","credential":"CI deploy","agent":"claude-code"}`, "Ada api with claude-code Shop"},
 		"CLI":                  {`{"type":"person","name":"Ada","channel":"cli","credential":"frbit CLI","agent":null}`, "Ada cli Shop"},
 		"agent over MCP":       {`{"type":"person","name":"Ada","channel":"mcp","credential":"Claude Code","agent":"claude-code"}`, "Ada mcp with claude-code Shop"},
 		"connected app":        {`{"type":"person","name":"Ada","channel":"mcp","credential":"Zed","agent":null}`, "Ada mcp (Zed) Shop"},
 		"app without a name":   {`{"type":"person","name":"Ada","channel":"mcp","credential":null,"agent":null}`, "Ada mcp Shop"},
-		"long name":            {`{"type":"person","name":"Ada","channel":"api","credential":"` + strings.Repeat("x", 60) + `","agent":null}`, "Ada api (" + strings.Repeat("x", 39) + "…) Shop"},
+		"long name":            {`{"type":"person","name":"Ada","channel":"mcp","credential":"` + strings.Repeat("x", 60) + `","agent":null}`, "Ada mcp (" + strings.Repeat("x", 39) + "…) Shop"},
 		"control characters":   {`{"type":"person","name":"Ada","channel":"mcp","credential":"Z\u001be\nd\u202e","agent":null}`, "Ada mcp (Ze d) Shop"},
 		"platform":             {`{"type":"system","name":null,"channel":"git","credential":null,"agent":null}`, "fortrabbit git Shop"},
 		"staff":                {`{"type":"staff","name":"Staff","channel":"ehoro","credential":null,"agent":null}`, "Staff ehoro Shop"},
