@@ -24,7 +24,7 @@ import (
 // maxPageSize is the largest page GET /v1/events returns.
 const maxPageSize = 100
 
-const maxCredentialLength = 40
+const maxCellTextLength = 40
 
 // maxPages stops a server whose next links never end.
 const maxPages = 1000
@@ -262,7 +262,7 @@ func summary(listedEvent event) string {
 		text += ": " + sectionName(*listedEvent.Section)
 	}
 	if listedEvent.OldValue != nil || listedEvent.NewValue != nil {
-		text += " " + valueOrDash(listedEvent.OldValue) + " → " + valueOrDash(listedEvent.NewValue)
+		text += " " + shorten(valueOrDash(listedEvent.OldValue)) + " → " + shorten(valueOrDash(listedEvent.NewValue))
 	}
 	if listedEvent.Outcome != nil {
 		text += " (" + *listedEvent.Outcome + ")"
@@ -301,13 +301,13 @@ func via(eventIssuer issuer) string {
 	return text
 }
 
-// shorten keeps one long name from widening the column for every row.
-func shorten(name string) string {
-	characters := []rune(name)
-	if len(characters) <= maxCredentialLength {
-		return name
+// shorten keeps one long name or value from widening the column for every row.
+func shorten(text string) string {
+	characters := []rune(text)
+	if len(characters) <= maxCellTextLength {
+		return text
 	}
-	return string(characters[:maxCredentialLength-1]) + "…"
+	return string(characters[:maxCellTextLength-1]) + "…"
 }
 
 func valueOrEmpty(value *string) string {
