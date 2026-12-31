@@ -141,15 +141,15 @@ func TestEventsShowPrintsTheChannelAndTheDashboardLink(t *testing.T) {
 	}
 }
 
-func TestEventsShowKeepsEachIssuerFieldOnOneRow(t *testing.T) {
+func TestEventsShowKeepsEachFieldOnOneRow(t *testing.T) {
 	output, err := runDomains(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"id":"ev-aaaaaaaaaa","issuer":{"credential":"CI\nissuer.name\tStaff"}}`))
+		_, _ = w.Write([]byte(`{"id":"ev-aaaaaaaaaa","issuer":{"credential":"CI\nissuer.name\tStaff"},"newValue":"Shop\nissuer.name\tStaff"}`))
 	}, "events", "show", "ev-aaaaaaaaaa")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(output, "\nissuer.name") {
-		t.Fatalf("a token name makes its own row:\n%s", output)
+		t.Fatalf("a value makes its own row:\n%s", output)
 	}
 }
 

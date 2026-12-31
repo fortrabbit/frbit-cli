@@ -47,11 +47,11 @@ type event struct {
 }
 
 type issuer struct {
-	Type       string  `json:"type"`
-	Name       *string `json:"name"`
-	Channel    string  `json:"channel"`
-	Credential *string `json:"credential"`
-	Agent      *string `json:"agent"`
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	Channel    string `json:"channel"`
+	Credential string `json:"credential"`
+	Agent      string `json:"agent"`
 }
 
 type count struct {
@@ -282,8 +282,8 @@ func issuerName(eventIssuer issuer) string {
 	if eventIssuer.Type == "system" {
 		return "fortrabbit"
 	}
-	if eventIssuer.Name != nil && *eventIssuer.Name != "" {
-		return *eventIssuer.Name
+	if eventIssuer.Name != "" {
+		return eventIssuer.Name
 	}
 	return eventIssuer.Type
 }
@@ -291,12 +291,11 @@ func issuerName(eventIssuer issuer) string {
 // via follows the dashboard: the channel, then the agent or the name of another connected app: "api", "cli with codex", "mcp (Zed)".
 func via(eventIssuer issuer) string {
 	text := eventIssuer.Channel
-	credential, agent := valueOrEmpty(eventIssuer.Credential), valueOrEmpty(eventIssuer.Agent)
-	if eventIssuer.Channel == "mcp" && agent == "" && credential != "" {
-		text += " (" + shorten(credential) + ")"
+	if eventIssuer.Channel == "mcp" && eventIssuer.Agent == "" && eventIssuer.Credential != "" {
+		text += " (" + shorten(eventIssuer.Credential) + ")"
 	}
-	if agent != "" {
-		text += " with " + agent
+	if eventIssuer.Agent != "" {
+		text += " with " + eventIssuer.Agent
 	}
 	return text
 }
@@ -308,13 +307,6 @@ func shorten(text string) string {
 		return text
 	}
 	return string(characters[:maxCellTextLength-1]) + "…"
-}
-
-func valueOrEmpty(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }
 
 func appName(eventApp *object) string {

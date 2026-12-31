@@ -521,7 +521,7 @@ func writeResource(output io.Writer, resource api.Resource) error {
 			}
 			continue
 		}
-		if _, err := fmt.Fprintf(table, "%s\t%s\n", key, resourceValue(resource[key])); err != nil {
+		if _, err := fmt.Fprintf(table, "%s\t%s\n", key, iostreams.SingleLine(resourceValue(resource[key]))); err != nil {
 			return err
 		}
 	}
