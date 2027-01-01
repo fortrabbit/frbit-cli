@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -39,6 +40,7 @@ func TestTransientDelayClassifiesErrors(t *testing.T) {
 		"connection reset":   {wrapURL(&net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}), true},
 		"EOF mid-response":   {wrapURL(io.EOF), true},
 		"unexpected EOF":     {wrapURL(io.ErrUnexpectedEOF), true},
+		"body cut short":     {fmt.Errorf("read response: %w", io.ErrUnexpectedEOF), true},
 		"dns not found":      {wrapURL(&net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "api.example", IsNotFound: true}}), false},
 		"dns timeout":        {wrapURL(&net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "timeout", Name: "api.example", IsTimeout: true}}), true},
 		"untrusted cert":     {wrapURL(&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}), false},

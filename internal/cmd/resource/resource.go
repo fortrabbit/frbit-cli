@@ -5,6 +5,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -248,6 +249,12 @@ func newCmdGet(factory *app.Factory, spec Spec) *cobra.Command {
 // LogsPollInterval is the wait between polls of logs --follow; tests replace it.
 var LogsPollInterval = 2 * time.Second
 
+// LogsGrace is how long a follow waits for the log of a deployment that ended; tests replace it.
+var LogsGrace = time.Minute
+
+// FollowErrorLimit is how long a follow goes on without reading the deployment's status; tests replace it.
+var FollowErrorLimit = 5 * time.Minute
+
 // finalDeploymentStates end a deployment; anything else is still running.
 var finalDeploymentStates = map[string]bool{"succeeded": true, "failed": true, "canceled": true, "unknown": true}
 
@@ -281,29 +288,47 @@ func newCmdLogs(factory *app.Factory, spec Spec) *cobra.Command {
 	return command
 }
 
-// FollowDeploymentLogs prints each log line once and stops when the deployment is final and its logs are complete.
-// It returns the final status, or "" when ctx ended first. Transient errors (429, 503, network) wait and retry.
+// FollowDeploymentLogs prints each log line once and stops when the deployment is final and its logs are complete, or LogsGrace after it ended.
+// It returns the final status, or "" when ctx ended first. Transient errors wait and retry, for at most FollowErrorLimit without a status.
 func FollowDeploymentLogs(ctx context.Context, client *api.Client, out, errOut io.Writer, publicID string, asJSON bool) (string, error) {
 	path := "/v1/deployments/" + url.PathEscape(publicID)
 	printed := 0
 	announced := false
+	lastStatus := time.Now()
+	var ended time.Time
 	for {
-		status, err := pollDeploymentLogs(ctx, client, out, path, &printed, asJSON)
+		status, complete, err := pollDeploymentLogs(ctx, client, out, path, &printed, asJSON)
+		if ctx.Err() != nil {
+			return "", nil
+		}
+		final := finalDeploymentStates[status]
+		if final && complete {
+			return status, nil
+		}
+		if status != "" {
+			lastStatus = time.Now()
+		}
+		if final && ended.IsZero() {
+			ended = time.Now()
+		}
 		wait := LogsPollInterval
 		if err != nil {
-			if ctx.Err() != nil {
-				return "", nil
-			}
-			delay, transient := api.TransientDelay(err, LogsPollInterval)
-			if !transient {
+			delay, transient := followDelay(err)
+			if !transient || time.Since(lastStatus) > FollowErrorLimit {
 				return "", err
 			}
 			wait = delay
-		} else if status != "" {
-			return status, nil
 		} else if !announced && printed == 0 {
 			announced = true
 			_, _ = fmt.Fprintln(errOut, "waiting for logs…")
+		}
+		if final {
+			remaining := LogsGrace - time.Since(ended)
+			if remaining <= 0 {
+				_, _ = fmt.Fprintf(errOut, "the deployment ended (%s), but its log is not complete; try later: frbit deployments logs %s\n", status, iostreams.StripControl(publicID))
+				return status, nil
+			}
+			wait = min(wait, remaining)
 		}
 		select {
 		case <-ctx.Done():
@@ -313,29 +338,36 @@ func FollowDeploymentLogs(ctx context.Context, client *api.Client, out, errOut i
 	}
 }
 
-// pollDeploymentLogs prints the new lines and returns the status once it is final and the logs are complete, else "".
-func pollDeploymentLogs(ctx context.Context, client *api.Client, out io.Writer, path string, printed *int, asJSON bool) (string, error) {
+// followDelay is api.TransientDelay that also waits out a 5xx: the follow only reads.
+func followDelay(err error) (time.Duration, bool) {
+	var httpErr *api.HTTPError
+	if errors.As(err, &httpErr) && httpErr.Status >= 500 && httpErr.Status != 503 {
+		return LogsPollInterval, true
+	}
+	return api.TransientDelay(err, LogsPollInterval)
+}
+
+// pollDeploymentLogs prints the new lines. It returns the status, also when only the logs failed, and whether the logs are complete.
+func pollDeploymentLogs(ctx context.Context, client *api.Client, out io.Writer, path string, printed *int, asJSON bool) (string, bool, error) {
 	deployment, err := client.GetResource(ctx, path)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
+	status := strings.ToLower(resourceValue(deployment.Resource["status"]))
 	response, err := client.GetResource(ctx, path+"/logs")
 	if err != nil {
-		return "", err
+		return status, false, err
 	}
 	logs, _ := response.Resource["logs"].([]any)
 	// The API returns lines in chronological order and only appends, so a count marks what was printed.
 	if len(logs) > *printed {
 		if err := writeLogLines(out, logs[*printed:], asJSON); err != nil {
-			return "", err
+			return status, false, err
 		}
 		*printed = len(logs)
 	}
-	status := strings.ToLower(resourceValue(deployment.Resource["status"]))
-	if ready, _ := response.Resource["ready"].(bool); ready && finalDeploymentStates[status] {
-		return status, nil
-	}
-	return "", nil
+	ready, _ := response.Resource["ready"].(bool)
+	return status, ready, nil
 }
 
 func newCmdDelete(factory *app.Factory, spec Spec) *cobra.Command {

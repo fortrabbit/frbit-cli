@@ -374,7 +374,7 @@ frbit environments deploy en-a1b2c3
 frbit environments deploy en-a1b2c3 --follow   # print the log until the deployment ends
 ```
 
-`deploy --follow` prints the deployment ID to stderr and the log to stdout, like [`deployments logs --follow`](#deployments). It exits 0 when the deployment `succeeded`, 1 when it is `failed`, `canceled` or `unknown`, and 130 on Ctrl-C; the deployment itself keeps running. With `--json` it prints one log entry per line.
+`deploy --follow` prints the deployment ID to stderr and the log to stdout, like [`deployments logs --follow`](#deployments). It exits 0 when the deployment `succeeded`, 1 when it is `failed`, `canceled` or `unknown`, and 130 on Ctrl-C; the deployment itself keeps running. It also exits 1 when the API refuses a request or its status cannot be read for 5 minutes; the error then says that the deployment may still be running. With `--json` it prints one log entry per line.
 
 The `apps create`, `apps update`, `environments create`, `environments update`, and `environments variables update` commands accept `--file`. Request field flags and `--file` cannot be combined.
 
@@ -439,7 +439,7 @@ frbit deployments logs dp-a1b2c3
 frbit deployments logs dp-a1b2c3 --follow
 ```
 
-`logs --follow` polls every 2 seconds, prints each line once and stops when the deployment is `succeeded`, `failed`, `canceled` or `unknown` and its logs are complete (`ready: true`). It exits 0 for each of these states. `--follow` retries after 429, 503 and network errors and prints `waiting for logs…` to stderr once while none have arrived. Without `--follow`, logs that are still being collected say so.
+`logs --follow` polls every 2 seconds, prints each line once and stops when the deployment is `succeeded`, `failed`, `canceled` or `unknown` and its logs are complete (`ready: true`). It exits 0 for each of these states. `--follow` retries after 429, 5xx and network errors, gives up after 5 minutes without a status, and waits at most a minute for the rest of the log once the deployment ended. It prints `waiting for logs…` to stderr once while none have arrived. Without `--follow`, logs that are still being collected say so.
 
 ## Domains
 

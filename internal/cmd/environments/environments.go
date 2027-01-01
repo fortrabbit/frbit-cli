@@ -584,7 +584,7 @@ func newCmdDeploy(factory *app.Factory) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			response, err := client.PostAction(cmd.Context(), "/v1/environments/"+url.PathEscape(env)+"/deployments")
+			response, err := client.CreateResource(cmd.Context(), "/v1/environments/"+url.PathEscape(env)+"/deployments", nil)
 			if err != nil {
 				return err
 			}
@@ -613,7 +613,7 @@ func followDeployment(cmd *cobra.Command, client *api.Client, deployment api.Res
 	_, _ = fmt.Fprintf(errOut, "Deployment: %s\n", iostreams.StripControl(publicID))
 	status, err := resource.FollowDeploymentLogs(cmd.Context(), client, cmd.OutOrStdout(), errOut, publicID, printJSON)
 	if err != nil {
-		return err
+		return fmt.Errorf("stopped following deployment %s, which may still be running; check it with: frbit deployments get %[1]s: %w", publicID, err)
 	}
 	if status == "" {
 		return cmd.Context().Err()
