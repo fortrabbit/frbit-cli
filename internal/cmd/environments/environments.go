@@ -612,7 +612,9 @@ func followDeployment(cmd *cobra.Command, client *api.Client, deployment api.Res
 	errOut := cmd.ErrOrStderr()
 	_, _ = fmt.Fprintf(errOut, "Deployment: %s\n", iostreams.StripControl(publicID))
 	status, err := resource.FollowDeploymentLogs(cmd.Context(), client, cmd.OutOrStdout(), errOut, publicID, printJSON)
-	if err != nil {
+	if err != nil && status != "" {
+		_, _ = fmt.Fprintf(errOut, "the deployment ended, but its log could not be read: %s\n", iostreams.StripControl(err.Error()))
+	} else if err != nil {
 		return fmt.Errorf("stopped following deployment %s, which may still be running; check it with: frbit deployments get %[1]s: %w", publicID, err)
 	}
 	if status == "" {

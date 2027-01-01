@@ -184,3 +184,19 @@ func TestDeployIsRepeatedOnceAfterARateLimit(t *testing.T) {
 		t.Fatalf("err=%v posts=%d", err, posts)
 	}
 }
+
+func TestDeployFollowKeepsTheResultWhenTheLogIsRefused(t *testing.T) {
+	fastPolls(t)
+	for status, succeeds := range map[string]bool{"succeeded": true, "failed": false} {
+		_, stderr, _, err := runStreams(t, context.Background(), "", func(r request, w http.ResponseWriter) {
+			if strings.HasSuffix(r.path, "/logs") {
+				echo(w, 403, `{"title":"no access"}`)
+				return
+			}
+			echo(w, 200, `{"publicId":"dp-abc123","status":"`+status+`"}`)
+		}, "deploy", "en-a1b2c3", "--follow")
+		if (err == nil) != succeeds || !strings.Contains(stderr, "its log could not be read") {
+			t.Fatalf("%s: err=%v stderr=%q", status, err, stderr)
+		}
+	}
+}

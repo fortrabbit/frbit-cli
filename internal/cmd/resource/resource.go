@@ -255,6 +255,9 @@ var LogsGrace = time.Minute
 // FollowErrorLimit is how long a follow goes on without reading the deployment's status; tests replace it.
 var FollowErrorLimit = 5 * time.Minute
 
+// maxFollowWait caps the Retry-After a follow waits out between two polls.
+const maxFollowWait = time.Minute
+
 // finalDeploymentStates end a deployment; anything else is still running.
 var finalDeploymentStates = map[string]bool{"succeeded": true, "failed": true, "canceled": true, "unknown": true}
 
@@ -289,7 +292,7 @@ func newCmdLogs(factory *app.Factory, spec Spec) *cobra.Command {
 }
 
 // FollowDeploymentLogs prints each log line once and stops when the deployment is final and its logs are complete, or LogsGrace after it ended.
-// It returns the final status, or "" when ctx ended first. Transient errors wait and retry, for at most FollowErrorLimit without a status.
+// It returns the final status, also next to an error when only the log could not be read, or "" when ctx ended first. Transient errors wait and retry, for at most FollowErrorLimit without a status.
 func FollowDeploymentLogs(ctx context.Context, client *api.Client, out, errOut io.Writer, publicID string, asJSON bool) (string, error) {
 	path := "/v1/deployments/" + url.PathEscape(publicID)
 	printed := 0
@@ -315,9 +318,12 @@ func FollowDeploymentLogs(ctx context.Context, client *api.Client, out, errOut i
 		if err != nil {
 			delay, transient := followDelay(err)
 			if !transient || time.Since(lastStatus) > FollowErrorLimit {
-				return "", err
+				if !final {
+					status = ""
+				}
+				return status, err
 			}
-			wait = delay
+			wait = min(delay, maxFollowWait)
 		} else if !announced && printed == 0 {
 			announced = true
 			_, _ = fmt.Fprintln(errOut, "waiting for logs…")
@@ -338,8 +344,16 @@ func FollowDeploymentLogs(ctx context.Context, client *api.Client, out, errOut i
 	}
 }
 
+// outputError is a failed write of the log, which no retry heals.
+type outputError struct{ error }
+
+func (e outputError) Unwrap() error { return e.error }
+
 // followDelay is api.TransientDelay that also waits out a 5xx: the follow only reads.
 func followDelay(err error) (time.Duration, bool) {
+	if errors.As(err, new(outputError)) {
+		return 0, false
+	}
 	var httpErr *api.HTTPError
 	if errors.As(err, &httpErr) && httpErr.Status >= 500 && httpErr.Status != 503 {
 		return LogsPollInterval, true
@@ -362,7 +376,7 @@ func pollDeploymentLogs(ctx context.Context, client *api.Client, out io.Writer, 
 	// The API returns lines in chronological order and only appends, so a count marks what was printed.
 	if len(logs) > *printed {
 		if err := writeLogLines(out, logs[*printed:], asJSON); err != nil {
-			return status, false, err
+			return status, false, outputError{err}
 		}
 		*printed = len(logs)
 	}
