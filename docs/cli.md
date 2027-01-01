@@ -693,7 +693,7 @@ frbit events list --before ev-a1b2c3d4e5
 frbit events show ev-a1b2c3d4e5
 ```
 
-`list` shows what changed on your apps, environments, teams and payment methods, and what you changed, newest first: when, who, via which channel (`dashboard`, `api`, `cli`, `mcp` or `git`; `system`, `autoscaling` or `backfill` for the platform; `ehoro` for fortrabbit staff; a coding agent the CLI reported comes first, as in `codex cli`), the app of an event on an environment, domain or SSH key, and what changed. An event caused by another one, such as the apps deleted with their payment method, is listed under its cause, marked `(+N caused)`; `--cause <event-id>` lists the events it caused. Narrow it with `--app <app-id>`, `--environment` (an ID, a label or `app/environment`), `--team <team-id>` and `-q`, which searches names, issuers and what changed. `--show all` adds every event of the apps you pay for or reach through a team; the default is `--show yours`, also with `--app`. It prints the newest 20 events, or `--limit N`, and then the command for the older ones, with `--before` set to the last event listed; `--all` reads every page. `--json` prints the listed events as one JSON array.
+`list` shows what changed on your apps, environments, teams and payment methods, and what you changed, newest first: when, who, via which channel (`dashboard`, `api`, `cli`, `mcp` or `git`; `system`, `autoscaling` or `backfill` for the platform; `ehoro` for fortrabbit staff), the app of an event on an environment, domain or SSH key, and what changed. The channel comes with the AI agent (`cli with codex`) or the connected app (`mcp (Zed)`); `show` also names the API token. The platform is listed as fortrabbit. An event caused by another one, such as the apps deleted with their payment method, is listed under its cause, marked `(+N caused)`; `--cause <event-id>` lists the events it caused. Narrow it with `--app <app-id>`, `--environment` (an ID, a label or `app/environment`), `--team <team-id>` and `-q`, which searches names, issuers and what changed. `--show all` adds every event of the apps you pay for or reach through a team; the default is `--show yours`, also with `--app`. It prints the newest 20 events, or `--limit N`, and then the command for the older ones, with `--before` set to the last event listed; `--all` reads every page. `--json` prints the listed events as one JSON array.
 
 `show` (or `get`) prints one event with its old and new values, its issuer, channel, credential and agent, and `url`, its page in the dashboard. `--json` prints the API response.
 
@@ -845,7 +845,7 @@ frbit setup agent --remove
 frbit setup agent --remove --agent codex --yes
 ```
 
-Run by a coding agent, frbit adds the agent's name to the `User-Agent` of its API requests, for example `frbit/1.16.0 agent/claude-code`, so the account's events can tell agent actions from a person's. It comes from `AI_AGENT` or the agent's own environment variable (`CLAUDECODE`, `CODEX_SANDBOX`, `CURSOR_AGENT`, `OPENCODE`, `GEMINI_CLI`); nothing is added at a plain terminal.
+Run by a coding agent, frbit adds the agent's name to the `User-Agent` of its API requests, for example `frbit/1.16.0 agent/claude-code`, so the account's events can tell agent actions from a person's. It comes from `AI_AGENT` or the agent's own environment variable (`CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_CI`, `CODEX_THREAD_ID`, `CURSOR_AGENT`, `OPENCODE`, `GEMINI_CLI`); nothing is added at a plain terminal.
 
 ## MCP server
 
