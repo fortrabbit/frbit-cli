@@ -24,6 +24,8 @@ import (
 // maxPageSize is the largest page GET /v1/events returns.
 const maxPageSize = 100
 
+const maxCellTextLength = 40
+
 // maxPages stops a server whose next links never end.
 const maxPages = 1000
 
@@ -45,10 +47,11 @@ type event struct {
 }
 
 type issuer struct {
-	Type    string  `json:"type"`
-	Name    *string `json:"name"`
-	Channel string  `json:"channel"`
-	Agent   *string `json:"agent"`
+	Type       string `json:"type"`
+	Name       string `json:"name"`
+	Channel    string `json:"channel"`
+	Credential string `json:"credential"`
+	Agent      string `json:"agent"`
 }
 
 type count struct {
@@ -259,7 +262,7 @@ func summary(listedEvent event) string {
 		text += ": " + sectionName(*listedEvent.Section)
 	}
 	if listedEvent.OldValue != nil || listedEvent.NewValue != nil {
-		text += " " + valueOrDash(listedEvent.OldValue) + " → " + valueOrDash(listedEvent.NewValue)
+		text += " " + shorten(valueOrDash(listedEvent.OldValue)) + " → " + shorten(valueOrDash(listedEvent.NewValue))
 	}
 	if listedEvent.Outcome != nil {
 		text += " (" + *listedEvent.Outcome + ")"
@@ -274,19 +277,36 @@ func summary(listedEvent event) string {
 	return text
 }
 
+// issuerName calls the platform fortrabbit, like the dashboard.
 func issuerName(eventIssuer issuer) string {
-	if eventIssuer.Name != nil && *eventIssuer.Name != "" {
-		return *eventIssuer.Name
+	if eventIssuer.Type == "system" {
+		return "fortrabbit"
+	}
+	if eventIssuer.Name != "" {
+		return eventIssuer.Name
 	}
 	return eventIssuer.Type
 }
 
-// via names the agent before its channel: "codex cli".
+// via follows the dashboard: the channel, then the agent or the name of another connected app: "api", "cli with codex", "mcp (Zed)".
 func via(eventIssuer issuer) string {
-	if eventIssuer.Agent != nil && *eventIssuer.Agent != "" {
-		return *eventIssuer.Agent + " " + eventIssuer.Channel
+	text := eventIssuer.Channel
+	if eventIssuer.Channel == "mcp" && eventIssuer.Agent == "" && eventIssuer.Credential != "" {
+		text += " (" + shorten(eventIssuer.Credential) + ")"
 	}
-	return eventIssuer.Channel
+	if eventIssuer.Agent != "" {
+		text += " with " + eventIssuer.Agent
+	}
+	return text
+}
+
+// shorten keeps one long name or value from widening the column for every row.
+func shorten(text string) string {
+	characters := []rune(text)
+	if len(characters) <= maxCellTextLength {
+		return text
+	}
+	return string(characters[:maxCellTextLength-1]) + "…"
 }
 
 func appName(eventApp *object) string {

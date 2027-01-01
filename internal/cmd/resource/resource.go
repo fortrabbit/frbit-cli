@@ -521,7 +521,7 @@ func writeResource(output io.Writer, resource api.Resource) error {
 			}
 			continue
 		}
-		if _, err := fmt.Fprintf(table, "%s\t%s\n", key, resourceValue(resource[key])); err != nil {
+		if _, err := fmt.Fprintf(table, "%s\t%s\n", key, iostreams.SingleLine(resourceValue(resource[key]))); err != nil {
 			return err
 		}
 	}
@@ -536,7 +536,7 @@ func writeNested(table io.Writer, prefix string, nested map[string]any) error {
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		if _, err := fmt.Fprintf(table, "%s.%s\t%s\n", prefix, key, resourceValue(nested[key])); err != nil {
+		if _, err := fmt.Fprintf(table, "%s.%s\t%s\n", prefix, key, iostreams.SingleLine(resourceValue(nested[key]))); err != nil {
 			return err
 		}
 	}
