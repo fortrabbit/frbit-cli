@@ -3,11 +3,13 @@ package resource
 import (
 	"bytes"
 	"context"
+	"errors"
 	"github.com/fortrabbit/frbit-cli/internal/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -206,5 +208,28 @@ func TestFlatObjectsReadAsKeyValuePairsInCalendarOrder(t *testing.T) {
 func TestAnEmptyObjectStaysVisible(t *testing.T) {
 	if got := resourceValue(map[string]any{}); got != "{}" {
 		t.Fatalf("empty object = %q", got)
+	}
+}
+
+type brokenPipe struct{ writes int }
+
+func (b *brokenPipe) Write([]byte) (int, error) {
+	b.writes++
+	return 0, syscall.EPIPE
+}
+
+func TestFollowStopsWhenTheOutputIsClosed(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"building","ready":false,"logs":[{"time":"t1","log":"build"}]}`))
+	}))
+	defer server.Close()
+	client, err := api.NewClient(server.URL, "test-token", server.Client(), "frbit/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := &brokenPipe{}
+	status, err := FollowDeploymentLogs(context.Background(), client, out, &bytes.Buffer{}, "dp-abc123", false)
+	if !errors.Is(err, syscall.EPIPE) || status != "" || out.writes != 1 {
+		t.Fatalf("status=%q err=%v writes=%d", status, err, out.writes)
 	}
 }

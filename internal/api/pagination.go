@@ -164,6 +164,9 @@ func transientNetwork(err error) bool {
 	if errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
 		return true
 	}
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
 	var urlErr *url.Error
-	return errors.As(err, &urlErr) && (errors.Is(urlErr.Err, io.EOF) || errors.Is(urlErr.Err, io.ErrUnexpectedEOF))
+	return errors.As(err, &urlErr) && errors.Is(urlErr.Err, io.EOF)
 }
