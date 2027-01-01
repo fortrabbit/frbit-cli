@@ -217,7 +217,7 @@ Apache License 2.0 components
 MIT License components
 ----------------------
 
-- github.com/zalando/go-keyring v0.2.8
+- github.com/zalando/go-keyring v0.2.9
   Copyright (c) 2016 Zalando SE
 - github.com/danieljoos/wincred v1.2.3
   Copyright (c) 2014 Daniel Joos
@@ -244,7 +244,7 @@ SOFTWARE.
 BSD 3-Clause License components
 -------------------------------
 
-- github.com/spf13/pflag v1.0.10
+- github.com/spf13/pflag v1.1.0
   Copyright (c) 2012 Alex Ogier. All rights reserved.
   Copyright (c) 2012 The Go Authors. All rights reserved.
 - The Go runtime and standard library, go1.26.6
