@@ -250,7 +250,8 @@ func newCmdGet(factory *app.Factory, spec Spec) *cobra.Command {
 var LogsPollInterval = 2 * time.Second
 
 // LogsGrace is how long a follow waits for the log of a deployment that ended; tests replace it.
-var LogsGrace = time.Minute
+// The API holds back a log without an end marker, such as one over its line limit, for two minutes and caches that answer for ten seconds.
+var LogsGrace = 150 * time.Second
 
 // FollowErrorLimit is how long a follow goes on without reading the deployment's status; tests replace it.
 var FollowErrorLimit = 5 * time.Minute
