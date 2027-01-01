@@ -57,7 +57,7 @@ frbit apps list --json
 frbit environments list
 frbit environments variables get en-a1b2c3
 frbit environments restart en-a1b2c3
-frbit environments deploy en-a1b2c3
+frbit environments deploy en-a1b2c3 --follow
 frbit deployments logs dp-a1b2c3
 frbit auth status
 frbit doctor

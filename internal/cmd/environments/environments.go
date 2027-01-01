@@ -2,6 +2,7 @@ package environments
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -569,7 +570,7 @@ func newCmdRestart(factory *app.Factory) *cobra.Command {
 }
 
 func newCmdDeploy(factory *app.Factory) *cobra.Command {
-	var printJSON bool
+	var printJSON, follow bool
 	command := &cobra.Command{
 		Use:   "deploy <environment>",
 		Short: "Create a deployment for an environment",
@@ -587,6 +588,9 @@ func newCmdDeploy(factory *app.Factory) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if follow {
+				return followDeployment(cmd, client, response.Resource, printJSON)
+			}
 			if err := resource.Write(cmd, response, printJSON); err != nil {
 				return err
 			}
@@ -594,8 +598,31 @@ func newCmdDeploy(factory *app.Factory) *cobra.Command {
 			return nil
 		},
 	}
-	command.Flags().BoolVar(&printJSON, "json", false, "Print the API response as JSON")
+	command.Flags().BoolVar(&follow, "follow", false, "Print the deployment log until the deployment ends; exit with an error unless it succeeded")
+	command.Flags().BoolVar(&printJSON, "json", false, "Print the API response as JSON (one log entry per line with --follow)")
 	return command
+}
+
+// followDeployment prints the log of a deployment just started and returns an error unless it succeeded.
+func followDeployment(cmd *cobra.Command, client *api.Client, deployment api.Resource, printJSON bool) error {
+	publicID, _ := deployment["publicId"].(string)
+	if publicID == "" {
+		return errors.New("the deployment started, but the API returned no ID to follow; find it with: frbit deployments list")
+	}
+	errOut := cmd.ErrOrStderr()
+	_, _ = fmt.Fprintf(errOut, "Deployment: %s\n", iostreams.StripControl(publicID))
+	status, err := resource.FollowDeploymentLogs(cmd.Context(), client, cmd.OutOrStdout(), errOut, publicID, printJSON)
+	if err != nil {
+		return err
+	}
+	if status == "" {
+		return cmd.Context().Err()
+	}
+	cmdutil.SuggestClaudePlugin(errOut)
+	if status != "succeeded" {
+		return fmt.Errorf("deployment %s ended with status %s", publicID, status)
+	}
+	return nil
 }
 
 func writeEnvironmentVariables(output io.Writer, value api.Resource, reveal bool) error {

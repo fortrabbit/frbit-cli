@@ -371,7 +371,10 @@ Restart an environment or trigger a deployment from its configured Git source:
 ```sh
 frbit environments restart en-a1b2c3
 frbit environments deploy en-a1b2c3
+frbit environments deploy en-a1b2c3 --follow   # print the log until the deployment ends
 ```
+
+`deploy --follow` prints the deployment ID to stderr and the log to stdout, like [`deployments logs --follow`](#deployments). It exits 0 when the deployment `succeeded`, 1 when it is `failed`, `canceled` or `unknown`, and 130 on Ctrl-C; the deployment itself keeps running. With `--json` it prints one log entry per line.
 
 The `apps create`, `apps update`, `environments create`, `environments update`, and `environments variables update` commands accept `--file`. Request field flags and `--file` cannot be combined.
 
@@ -436,7 +439,7 @@ frbit deployments logs dp-a1b2c3
 frbit deployments logs dp-a1b2c3 --follow
 ```
 
-`logs --follow` polls every 2 seconds, prints each line once and stops when the deployment is `succeeded`, `failed`, `canceled` or `unknown` and its logs are complete (`ready: true`). `--follow` retries after 429, 503 and network errors and prints `waiting for logs…` to stderr once while none have arrived. Without `--follow`, logs that are still being collected say so.
+`logs --follow` polls every 2 seconds, prints each line once and stops when the deployment is `succeeded`, `failed`, `canceled` or `unknown` and its logs are complete (`ready: true`). It exits 0 for each of these states. `--follow` retries after 429, 503 and network errors and prints `waiting for logs…` to stderr once while none have arrived. Without `--follow`, logs that are still being collected say so.
 
 ## Domains
 
@@ -972,7 +975,7 @@ Behaviour that changed since v1.14.0 and can break a script:
 | `frbit environments variables update <environment>` | Set or delete custom environment variables. |
 | `frbit environments restart <environment>` | Request an environment restart. `--json` prints `{"environment":…,"restart":"requested"}`. |
 | `frbit ssh [environment] [-- command]` | Open a shell on the environment, or run one command and exit with its exit code. `--print` prints the ssh command. |
-| `frbit environments deploy <environment>` | Create a deployment from the configured Git source. |
+| `frbit environments deploy <environment>` | Create a deployment from the configured Git source. `--follow` prints its log and exits 1 unless it succeeded. |
 | `frbit environments logs [environment]` | Show environment logs: `--source`, `--limit`, `--since`, `--status`, `--method`. |
 | `frbit environments metrics [environment]` | Show the usage summary, or the history of one metric with `--metric <slug>`, `--range` and `--step`. Accepts `--json`. |
 | `frbit deployments list` / `get <id>` / `logs <id>` | List deployments, get one, or retrieve its logs (`logs --follow` until the deployment ends). `list` accepts `--page`, `--limit`, `--all`, and `--environment`/`-e` (an ID, a label or `app/environment`; default: all deployments). |
