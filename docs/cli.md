@@ -439,7 +439,7 @@ frbit deployments logs dp-a1b2c3
 frbit deployments logs dp-a1b2c3 --follow
 ```
 
-`logs --follow` polls every 2 seconds, prints each line once and stops when the deployment is `succeeded`, `failed`, `canceled` or `unknown` and its logs are complete (`ready: true`). It exits 0 for each of these states. `--follow` retries after 429, 5xx and network errors, gives up after 5 minutes without a status, and waits at most a minute for the rest of the log once the deployment ended. It prints `waiting for logs…` to stderr once while none have arrived. Without `--follow`, logs that are still being collected say so.
+`logs --follow` polls every 2 seconds, prints each line once and stops when the deployment is `succeeded`, `failed`, `canceled` or `unknown` and its logs are complete (`ready: true`). It exits 0 for each of these states. `--follow` retries after 429, 5xx and network errors, gives up after 5 minutes without a status, and waits at most two and a half minutes for the log once the deployment ended, because the API can hold back a long log for two minutes. The API returns at most 5,000 lines. It prints `waiting for logs…` to stderr once while none have arrived. Without `--follow`, logs that are still being collected say so.
 
 ## Domains
 
