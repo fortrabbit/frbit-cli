@@ -119,7 +119,7 @@ func (s *rotatingServer) calls() int {
 }
 
 func (s *rotatingServer) refresh(ctx context.Context, refreshToken string) (credentials.Credential, error) {
-	return oauth.Refresh(ctx, s.URL, s.Client(), refreshToken)
+	return oauth.Refresh(ctx, s.URL, s.Client(), "frbit/test", refreshToken)
 }
 
 func newOAuthClient(t *testing.T, server *rotatingServer, store credentials.Store, lockPath string) *Client {

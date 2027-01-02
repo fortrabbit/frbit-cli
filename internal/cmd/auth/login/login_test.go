@@ -69,6 +69,11 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	fake.Server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
+		// Every request names frbit.
+		if !strings.HasPrefix(request.Header.Get("User-Agent"), "frbit/test") {
+			writer.WriteHeader(http.StatusForbidden)
+			return
+		}
 		switch request.URL.Path {
 		case "/.well-known/oauth-authorization-server":
 			fake.discoveries++

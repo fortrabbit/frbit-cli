@@ -845,7 +845,7 @@ frbit setup agent --remove
 frbit setup agent --remove --agent codex --yes
 ```
 
-Run by a coding agent, frbit adds the agent's name to the `User-Agent` of its API requests, for example `frbit/1.16.0 agent/claude-code`, so the account's events can tell agent actions from a person's. It comes from `AI_AGENT` or the agent's own environment variable (`CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_CI`, `CODEX_THREAD_ID`, `CURSOR_AGENT`, `OPENCODE`, `GEMINI_CLI`); nothing is added at a plain terminal.
+Run by a coding agent, frbit adds the agent's name to the `User-Agent` of its API and sign-in requests, for example `frbit/1.16.0 agent/claude-code`, so the account's events can tell agent actions from a person's. It comes from `AI_AGENT` or the agent's own environment variable (`CLAUDECODE`, `CODEX_SANDBOX`, `CODEX_CI`, `CODEX_THREAD_ID`, `CURSOR_AGENT`, `OPENCODE`, `GEMINI_CLI`); nothing is added at a plain terminal.
 
 ## MCP server
 

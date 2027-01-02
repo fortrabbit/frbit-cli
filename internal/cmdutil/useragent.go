@@ -39,7 +39,7 @@ func DetectAgent() string {
 	return ""
 }
 
-// UserAgent is the User-Agent of API requests: frbit/<version>, plus agent/<name> when a coding agent runs the command.
+// UserAgent is the User-Agent of API and sign-in requests: frbit/<version>, plus agent/<name> when a coding agent runs the command.
 func UserAgent(version string) string {
 	userAgent := fmt.Sprintf("frbit/%s", version)
 	if agent := DetectAgent(); agent != "" {

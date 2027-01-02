@@ -89,5 +89,5 @@ func revoke(options *Options, credential credentials.Credential) error {
 	if credential.Issuer == "" {
 		return errors.New("the stored sign-in names no issuer")
 	}
-	return oauth.Revoke(options.Command.Context(), credential.Issuer, options.Factory.HTTPClient, credential.RefreshToken)
+	return oauth.Revoke(options.Command.Context(), credential.Issuer, options.Factory.HTTPClient, cmdutil.UserAgent(options.Factory.Version), credential.RefreshToken)
 }

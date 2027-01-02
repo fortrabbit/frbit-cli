@@ -141,7 +141,7 @@ func runBrowser(options *Options) error {
 	}
 
 	out := command.OutOrStdout()
-	loginOptions := oauth.Options{NameHint: options.Name, ProviderHint: options.Provider, Host: host, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient}
+	loginOptions := oauth.Options{NameHint: options.Name, ProviderHint: options.Provider, Host: host, Out: out, Timeout: options.Timeout, HTTPClient: options.Factory.HTTPClient, UserAgent: cmdutil.UserAgent(options.Factory.Version)}
 	if !options.NoBrowser {
 		loginOptions.OpenBrowser = options.Factory.OpenBrowser
 	}
