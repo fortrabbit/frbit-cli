@@ -954,9 +954,10 @@ func present(dir string, names ...string) []string {
 }
 
 func TestFilesLeavesToolFilesOut(t *testing.T) {
-	tools := []string{".husky/pre-commit", ".vscode/tasks.json", ".VSCode2", ".idea/a", ".devcontainer/a", ".claude/settings.json", ".cursor/a", ".mcp.json", ".envrc", "mise.toml", ".mise.toml", ".devcontainer.json", "mise.local.toml", ".mise.local.toml", ".mise/config.toml", ".DS_Store", "web/.v\u017fcode/a", "web/.hu\u017f\u212ay/a", "web/mi\u017fe.toml", "web/x/.vscode/a", "web/.DS_Store"}
+	tools := []string{".husky/pre-commit", ".vscode/tasks.json", ".VSCode2", ".idea/a", ".devcontainer/a", ".claude/settings.json", ".cursor/a", ".mcp.json", ".envrc", "mise.toml", ".mise.toml", ".devcontainer.json", "mise.local.toml", ".mise.local.toml", ".mise/config.toml", ".DS_Store", "web/.v\u017fcode/a", "web/.hu\u017f\u212ay/a", "web/mi\u017fe.toml", "web/x/.vscode/a", "web/.DS_Store",
+		".opencode/plugins/a.js", "web/x/.OpenCode/plugins/a.js", "web/.opencode/plugins/a.js", "opencode.json", "web/opencode.jsonc", ".agents/skills/a/SKILL.md", ".codex/config.toml", ".gemini/settings.json", ".zed/tasks.json", ".windsurf/a", ".junie/a", ".copilot/a", ".aider.conf.yml", "bunfig.toml"}
 	local := []string{"auth.json", ".npmrc", "public/hot", "bootstrap/cache/config.php"}
-	kept := []string{"index.php", ".VSCode2", "web/auth.json", "web/public/hot", "public/index.php", "bootstrap/cache/services.php"}
+	kept := []string{"index.php", ".htaccess", "public/.htaccess", "web/.htaccess", ".well-known/security.txt", ".VSCode2", "web/auth.json", "web/public/hot", "public/index.php", "bootstrap/cache/services.php"}
 	all := slices.Concat(tools, local, kept)
 	for name, c := range map[string]struct {
 		sync func(*testing.T, string, string, ...string) (string, error)
@@ -966,9 +967,10 @@ func TestFilesLeavesToolFilesOut(t *testing.T) {
 		"pull":            {pull, nil, slices.Concat(kept, local)},
 		"push":            {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, nil, kept},
 		"push include":    {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"--include", ".vscode/", "--include", "auth.json"}, slices.Concat(kept, []string{".vscode/tasks.json", "web/x/.vscode/a", "web/.v\u017fcode/a", "auth.json"})},
-		"push public":     {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"public"}, []string{"public/index.php"}},
+		"push public":     {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"public"}, []string{"public/index.php", "public/.htaccess"}},
 		"push public/hot": {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"public/hot"}, []string{"public/hot"}},
 		"push cache":      {func(t *testing.T, from, to string, args ...string) (string, error) { return push(t, to, from, args...) }, []string{"bootstrap/cache"}, []string{"bootstrap/cache/services.php"}},
+		"pull .opencode":  {pull, []string{".opencode"}, []string{".opencode/plugins/a.js"}},
 		"pull .vscode":    {pull, []string{".vscode"}, []string{".vscode/tasks.json"}},
 	} {
 		t.Run(name, func(t *testing.T) {

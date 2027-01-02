@@ -594,7 +594,7 @@ No sync copies or deletes these, as a file, folder or symlink:
 
 These are left out too, and are neither copied nor deleted, until `--include <name>` or the path itself names them:
 
-- At any depth and in any letter case, because they belong to one machine or run commands when a tool opens the project: `.husky`, `.vscode`, `.idea`, `.devcontainer`, `.devcontainer.json`, `.claude`, `.cursor`, `.mcp.json`, `.envrc`, `mise.toml`, `mise.local.toml`, `.mise.toml`, `.mise.local.toml`, `.mise` and `.DS_Store`. Unlike the others, a `.DS_Store` on the receiving side is removed by `--delete`.
+- At any depth and in any letter case, because they belong to one machine or run commands when a tool opens the project: `.husky`, `.vscode`, `.idea`, `.devcontainer`, `.devcontainer.json`, `.claude`, `.cursor`, `.opencode`, `opencode.json`, `opencode.jsonc`, `.agents`, `.codex`, `.gemini`, `.zed`, `.windsurf`, `.junie`, `.copilot`, `.aider.conf.yml`, `bunfig.toml`, `.mcp.json`, `.envrc`, `mise.toml`, `mise.local.toml`, `.mise.toml`, `.mise.local.toml`, `.mise` and `.DS_Store`. Unlike the others, a `.DS_Store` on the receiving side is removed by `--delete`.
 - In the project folder, on a push only: `auth.json` and `.npmrc`, which can hold registry tokens, `public/hot`, which points a site to the local Vite server, and `bootstrap/cache/config.php`, the cached local Laravel config.
 
 `--include` can be repeated and takes only these names: `frbit files push --include auth.json`. `frbit files pull .vscode` works without it.
@@ -945,7 +945,7 @@ Behaviour that changed since v1.14.0 and can break a script:
 | A path argument with `.` or `..` segments was sent as is | The CLI refuses it before any request |
 | `environments list` printed `ID NAME SOFTWARE UPDATED` | It prints `ID APP NAME UPDATED`; `--json` is unchanged |
 | `backups list` without an environment used the environment of the checkout, and printed `ID STATUS TRIGGER CREATED …` with full times | It lists the backups of every environment, 30 to a page; pass an environment for one. It prints `ID APP ENVIRONMENT TRIGGER CREATED …` with days only; `--json` items gain `app`, `appName` and `environmentName` |
-| `files pull` and `files push` copied editor and agent settings such as `.vscode` and `.claude`, and a push copied `auth.json`, `.npmrc`, `public/hot` and `bootstrap/cache/config.php` | They are left out until `--include <name>` or the path names them |
+| `files pull` and `files push` copied editor and agent settings such as `.vscode`, `.claude` and `.opencode`, and a push copied `auth.json`, `.npmrc`, `public/hot` and `bootstrap/cache/config.php` | They are left out until `--include <name>` or the path names them |
 | `files pull` copied every symlink, and wrote through a symlinked parent folder | It leaves out absolute symlinks and those that lead out of the transfer root, and refuses a path whose local parent leads out of the current folder |
 | A command with nothing linked failed with `no environment for this checkout; …` only | Without a terminal, the environments of the account follow on the next lines; on a terminal it asks |
 | `auth login --signup` opened the sign-up page | The flag is gone and fails as unknown: the sign-in page also creates accounts |
