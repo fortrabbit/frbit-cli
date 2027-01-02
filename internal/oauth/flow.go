@@ -40,6 +40,7 @@ type Options struct {
 	Out         io.Writer
 	Timeout     time.Duration
 	HTTPClient  *http.Client
+	UserAgent   string
 	// OnURL replaces the default sign-in prompt on Out, for machine-readable output. It gets the URL and the confirmation code.
 	OnURL func(authorizeURL string, confirmationCode string) error
 	// NameHint suggests the name for a new account, sent as name_hint.
@@ -166,7 +167,7 @@ func Login(ctx context.Context, options Options) (credentials.Credential, error)
 			return credentials.Credential{}, err
 		}
 	}
-	client := tokenClient(options.HTTPClient)
+	client := tokenClient(options.HTTPClient, options.UserAgent)
 	metadata, err := discover(ctx, client, options.Host)
 	if err != nil {
 		return credentials.Credential{}, err
@@ -272,8 +273,8 @@ func Login(ctx context.Context, options Options) (credentials.Credential, error)
 }
 
 // Refresh trades a refresh token for a new access and refresh token pair.
-func Refresh(ctx context.Context, host string, httpClient *http.Client, refreshToken string) (credentials.Credential, error) {
-	client := tokenClient(httpClient)
+func Refresh(ctx context.Context, host string, httpClient *http.Client, userAgent string, refreshToken string) (credentials.Credential, error) {
+	client := tokenClient(httpClient, userAgent)
 	metadata, err := discover(ctx, client, host)
 	if err != nil {
 		return credentials.Credential{}, err
@@ -293,8 +294,8 @@ func Refresh(ctx context.Context, host string, httpClient *http.Client, refreshT
 }
 
 // Revoke asks the server to revoke a refresh token (RFC 7009). A 200 answer means revoked or already unknown.
-func Revoke(ctx context.Context, host string, httpClient *http.Client, refreshToken string) error {
-	client := tokenClient(httpClient)
+func Revoke(ctx context.Context, host string, httpClient *http.Client, userAgent string, refreshToken string) error {
+	client := tokenClient(httpClient, userAgent)
 	metadata, err := discover(ctx, client, host)
 	if err != nil {
 		return err
@@ -474,11 +475,27 @@ func requestTokens(ctx context.Context, client *http.Client, metadata serverMeta
 	return credential, nil
 }
 
-func tokenClient(httpClient *http.Client) *http.Client {
+// userAgentTransport names frbit on every sign-in server request, as the API client does on its own.
+type userAgentTransport struct {
+	next      http.RoundTripper
+	userAgent string
+}
+
+func (t userAgentTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	request = request.Clone(request.Context())
+	request.Header.Set("User-Agent", t.userAgent)
+	return t.next.RoundTrip(request)
+}
+
+func tokenClient(httpClient *http.Client, userAgent string) *http.Client {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
 	clone := *httpClient
+	if clone.Transport == nil {
+		clone.Transport = http.DefaultTransport
+	}
+	clone.Transport = userAgentTransport{clone.Transport, userAgent}
 	clone.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &clone
 }
@@ -509,8 +526,8 @@ func isLoopback(host string) bool {
 }
 
 // DashboardURL is the dashboard the API host names in its sign-in server metadata.
-func DashboardURL(ctx context.Context, httpClient *http.Client, host string) (string, error) {
-	metadata, err := discover(ctx, tokenClient(httpClient), host)
+func DashboardURL(ctx context.Context, host string, httpClient *http.Client, userAgent string) (string, error) {
+	metadata, err := discover(ctx, tokenClient(httpClient, userAgent), host)
 	if err != nil {
 		return "", err
 	}

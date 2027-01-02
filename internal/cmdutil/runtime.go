@@ -31,7 +31,7 @@ func DashboardURL(cmd *cobra.Command, factory *app.Factory) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return oauth.DashboardURL(cmd.Context(), factory.HTTPClient, host)
+	return oauth.DashboardURL(cmd.Context(), host, factory.HTTPClient, UserAgent(factory.Version))
 }
 
 func Profile(cmd *cobra.Command) (string, error) {
@@ -93,7 +93,7 @@ func credentialClient(factory *app.Factory, host string, profile string, credent
 		return nil, fmt.Errorf("no credential lock path is configured")
 	}
 	refresh := func(ctx context.Context, refreshToken string) (credentials.Credential, error) {
-		return oauth.Refresh(ctx, host, factory.HTTPClient, refreshToken)
+		return oauth.Refresh(ctx, host, factory.HTTPClient, UserAgent(factory.Version), refreshToken)
 	}
 	tokens := api.NewOAuthTokens(host, factory.CredentialStore, profile, factory.CredentialLockPath, credential, refresh)
 	return api.NewClientWithTokens(host, tokens, factory.HTTPClient, UserAgent(factory.Version))

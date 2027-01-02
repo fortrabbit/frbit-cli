@@ -335,7 +335,7 @@ func TestDeniedConsentAnswersPlainPageWithoutRedirect(t *testing.T) {
 func TestRevokePostsRefreshToken(t *testing.T) {
 	fake := newFakeServer(t)
 
-	if err := Revoke(context.Background(), fake.URL, nil, "refresh-1"); err != nil {
+	if err := Revoke(context.Background(), fake.URL, nil, "frbit/test", "refresh-1"); err != nil {
 		t.Fatalf("Revoke() error = %v", err)
 	}
 	fake.mu.Lock()
@@ -353,7 +353,7 @@ func TestRevokeReportsServerError(t *testing.T) {
 	fake := newFakeServer(t)
 	fake.revokeStatus = http.StatusInternalServerError
 
-	if err := Revoke(context.Background(), fake.URL, nil, "refresh-1"); err == nil || !strings.Contains(err.Error(), "500") {
+	if err := Revoke(context.Background(), fake.URL, nil, "frbit/test", "refresh-1"); err == nil || !strings.Contains(err.Error(), "500") {
 		t.Fatalf("Revoke() error = %v", err)
 	}
 }
@@ -363,7 +363,7 @@ func TestRevokeFailsWithoutEndpoint(t *testing.T) {
 		return map[string]any{"issuer": origin, "authorization_endpoint": origin + "/a", "token_endpoint": origin + "/t"}
 	})
 
-	if err := Revoke(context.Background(), server.URL, nil, "refresh-1"); err == nil || !strings.Contains(err.Error(), "revocation") {
+	if err := Revoke(context.Background(), server.URL, nil, "frbit/test", "refresh-1"); err == nil || !strings.Contains(err.Error(), "revocation") {
 		t.Fatalf("Revoke() error = %v", err)
 	}
 }
@@ -413,7 +413,7 @@ func TestLoginRejectsHostWithoutAPIScope(t *testing.T) {
 func TestRefreshRotatesTokens(t *testing.T) {
 	fake := newFakeServer(t)
 
-	credential, err := Refresh(context.Background(), fake.URL, nil, "refresh-1")
+	credential, err := Refresh(context.Background(), fake.URL, nil, "frbit/test", "refresh-1")
 	if err != nil {
 		t.Fatalf("Refresh() error = %v", err)
 	}
@@ -421,7 +421,7 @@ func TestRefreshRotatesTokens(t *testing.T) {
 		t.Fatalf("credential = %#v", credential)
 	}
 
-	_, err = Refresh(context.Background(), fake.URL, nil, "refresh-1-consumed")
+	_, err = Refresh(context.Background(), fake.URL, nil, "frbit/test", "refresh-1-consumed")
 	var tokenErr *TokenError
 	if !errors.As(err, &tokenErr) || tokenErr.Code != "invalid_grant" {
 		t.Fatalf("Refresh() error = %v", err)
@@ -543,7 +543,7 @@ func TestDiscoverRejectsMetadataNamingAnotherIssuer(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "names another issuer") {
 		t.Fatalf("Login() error = %v", err)
 	}
-	if _, err := Refresh(context.Background(), server.URL, server.Client(), "refresh"); err == nil || !strings.Contains(err.Error(), "names another issuer") {
+	if _, err := Refresh(context.Background(), server.URL, server.Client(), "frbit/test", "refresh"); err == nil || !strings.Contains(err.Error(), "names another issuer") {
 		t.Fatalf("Refresh() error = %v", err)
 	}
 }

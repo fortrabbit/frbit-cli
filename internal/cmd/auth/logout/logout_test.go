@@ -52,6 +52,11 @@ func newFakeServer(t *testing.T) *fakeServer {
 	t.Helper()
 	fake := &fakeServer{}
 	fake.Server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		// Every request names frbit.
+		if !strings.HasPrefix(request.Header.Get("User-Agent"), "frbit/test") {
+			writer.WriteHeader(http.StatusForbidden)
+			return
+		}
 		switch request.URL.Path {
 		case "/.well-known/oauth-authorization-server":
 			_ = json.NewEncoder(writer).Encode(map[string]any{
@@ -86,7 +91,7 @@ func (f *fakeServer) requests() int {
 func execute(t *testing.T, fake *fakeServer, store *memoryStore, lockPath string) (stdout string, stderr string, err error) {
 	t.Helper()
 	out, errOut := &bytes.Buffer{}, &bytes.Buffer{}
-	factory := &app.Factory{ConfigStore: configStore{}, CredentialStore: store, HTTPClient: fake.Client(), CredentialLockPath: lockPath}
+	factory := &app.Factory{ConfigStore: configStore{}, CredentialStore: store, HTTPClient: fake.Client(), Version: "test", CredentialLockPath: lockPath}
 	root := &cobra.Command{Use: "frbit", SilenceUsage: true, SilenceErrors: true}
 	root.PersistentFlags().String("host", "", "")
 	root.PersistentFlags().String("profile", app.DefaultProfile, "")
