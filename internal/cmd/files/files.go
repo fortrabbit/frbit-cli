@@ -41,7 +41,7 @@ func NewCmdFiles(factory *app.Factory) *cobra.Command {
 // sharedHelp ends the long help of pull and push.
 const sharedHelp = `.git, .fortrabbit and .ddev (in any letter case), files named like the default outputs of db pull and backups download (en-*.sql.gz, ba-*-database*, ba-*-files*) and .frbit-* temp files are never copied or deleted, at any depth. Without a path, .env and .env.* in the current folder and in /data/www/ are never copied or deleted either. A path into .git, .fortrabbit or .ddev at any depth, a .env or .env.* in the project folder itself, and a path named like the files above are skipped with a warning among several paths and fail alone; a .env in a subfolder, such as config/.env, syncs like any file.
 
-Editor, agent and tool settings (.husky, .vscode, .idea, .devcontainer, .devcontainer.json, .claude, .cursor, .mcp.json, .envrc, mise.toml, .mise and their local variants) and .DS_Store are left out at any depth. A push also leaves out auth.json, .npmrc, public/hot and bootstrap/cache/config.php of the project folder. --include <name> syncs one of them and can be repeated; a path that names one, such as .vscode, syncs it too.
+Editor, agent and tool settings (.husky, .vscode, .idea, .devcontainer, .devcontainer.json, .claude, .cursor, .opencode, opencode.json, opencode.jsonc, .agents, .codex, .gemini, .zed, .windsurf, .junie, .copilot, .aider.conf.yml, bunfig.toml, .mcp.json, .envrc, mise.toml, .mise and their local variants) and .DS_Store are left out at any depth. A push also leaves out auth.json, .npmrc, public/hot and bootstrap/cache/config.php of the project folder. --include <name> syncs one of them and can be repeated; a path that names one, such as .vscode, syncs it too.
 
 --exclude <pattern> leaves more files out, and can be repeated. It takes an rsync pattern: node_modules or uploads/cache match at the end of a path at any depth, and a leading / anchors a pattern at the top of the transfer, which is the project folder without a path and the parent of the synced folder with one (/vendor/ without a path, /uploads/cache/ for web/uploads). Excluded files are neither copied nor deleted.
 
@@ -272,7 +272,7 @@ var excludes = append(excludeArgs(".git", ".fortrabbit", ".ddev", "/.env", "/.en
 var headArgs = []string{"--include=" + anyCase("HEAD") + "/", "--exclude=" + anyCase("HEAD")}
 
 // toolFiles belong to one machine or run commands when an editor, a shell, an agent or Git opens the project. They are left out at any depth unless --include or the path names them.
-var toolFiles = []string{".husky", ".vscode", ".idea", ".devcontainer", ".claude", ".cursor", ".mcp.json", ".envrc", "mise.toml", ".mise.toml", ".devcontainer.json", "mise.local.toml", ".mise.local.toml", ".mise", ".DS_Store"}
+var toolFiles = []string{".husky", ".vscode", ".idea", ".devcontainer", ".claude", ".cursor", ".opencode", "opencode.json", "opencode.jsonc", ".agents", ".codex", ".gemini", ".zed", ".windsurf", ".junie", ".copilot", ".aider.conf.yml", "bunfig.toml", ".mcp.json", ".envrc", "mise.toml", ".mise.toml", ".devcontainer.json", "mise.local.toml", ".mise.local.toml", ".mise", ".DS_Store"}
 
 // localFiles are paths from the project folder that hold credentials or the state of a local build. They are left out of a push unless --include or the path names them.
 var localFiles = []string{"auth.json", ".npmrc", "public/hot", "bootstrap/cache/config.php"}
